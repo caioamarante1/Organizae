@@ -262,16 +262,18 @@ function vAgenda() {
 }
 
 function vContas() {
-  return `<h2 class="h" style="margin-top:6px">Contas e bancos <small>sem dados bancários, só o saldo</small></h2>
+  return `<h2 class="h" style="margin-top:6px">Contas e bancos <button class="btn sm add-inline" data-act="new-acc">+ Banco</button></h2>
+  <p class="sub">Sem dados bancários: só o nome e o saldo.</p>
   <div class="list">${S.accounts.map(a => `<button class="card-item" data-act="edit-acc" data-id="${a.id}">
     <div class="row"><div class="ci-name"><i class="swatch" style="background:${a.color}"></i><span>${esc(a.name)}</span></div><div class="ci-val num">${brl(a.balance)}</div></div>
-    <div class="muted" style="font-size:.82rem">${esc(a.type)}</div></button>`).join('') || '<div class="empty">Nenhuma conta ainda. Toque em “Nova conta”.</div>'}</div>
+    <div class="muted" style="font-size:.82rem">${esc(a.type)}</div></button>`).join('') || '<div class="empty">Nenhuma conta ainda.<br><button class="btn primary sm" data-act="new-acc" style="margin-top:10px">+ Adicionar banco</button></div>'}</div>
   ${S.accounts.length ? `<div class="total-line"><span>Total</span><span class="ci-val num">${brl(sum(S.accounts.map(a => a.balance)))}</span></div>` : ''}`;
 }
 
 function vCartoes() {
   const t = todayStr();
-  return `<h2 class="h" style="margin-top:6px">Cartões de crédito <small>toque para ver as faturas</small></h2>
+  return `<h2 class="h" style="margin-top:6px">Cartões de crédito <button class="btn sm add-inline" data-act="new-card">+ Cartão</button></h2>
+  <p class="sub">Toque em um cartão para ver as faturas e lançar compras.</p>
   <div class="list">${S.cards.map(c => {
     const used = cardUsed(c), pct = c.limit ? Math.min(100, used / c.limit * 100) : 0;
     const due = nextDueYm(c, t), fat = sum(faturaItems(c, due).map(i => i.amount)), paid = !!S.done[`card:${c.id}|${due}`];
@@ -281,12 +283,13 @@ function vCartoes() {
       <div class="bar"><i style="width:${pct}%"></i></div>
       <div class="kv"><div>Limite<b class="num">${brl(c.limit)}</b></div><div>Usado<b class="num">${brl(used)}</b></div><div>Disponível<b class="num">${brl(c.limit - used)}</b></div><div>Fecha / vence<b class="num">dia ${c.closingDay} / ${c.dueDay}</b></div></div>
     </button>`;
-  }).join('') || '<div class="empty">Nenhum cartão ainda. Toque em “Novo cartão”.</div>'}</div>`;
+  }).join('') || '<div class="empty">Nenhum cartão ainda.<br><button class="btn primary sm" data-act="new-card" style="margin-top:10px">+ Adicionar cartão</button></div>'}</div>`;
 }
 
 function vDividas() {
   const total = sum(S.debts.map(d => debtStatus(d).leftValue));
-  return `<h2 class="h" style="margin-top:6px">Dívidas e empréstimos <small>parcelas entram na agenda</small></h2>
+  return `<h2 class="h" style="margin-top:6px">Dívidas e empréstimos <button class="btn sm add-inline" data-act="new-debt">+ Dívida</button></h2>
+  <p class="sub">Cada parcela aparece na agenda no dia do vencimento.</p>
   <div class="list">${S.debts.map(d => {
     const st = debtStatus(d), pct = st.paid / d.installments * 100;
     return `<button class="card-item" data-act="edit-debt" data-id="${d.id}" style="--c:var(--recv)">
@@ -295,19 +298,41 @@ function vDividas() {
       <div class="bar"><i style="width:${pct}%"></i></div>
       <div class="kv"><div>Pagas<b class="num">${st.paid} de ${d.installments}</b></div><div>Parcela<b class="num">${brl(d.installmentValue)}</b></div><div>Próxima<b class="num">${st.next ? fmtDate(st.next.date) : 'quitada'}</b></div></div>
     </button>`;
-  }).join('') || '<div class="empty">Nenhuma dívida cadastrada. Ótimo sinal!</div>'}</div>
+  }).join('') || '<div class="empty">Nenhuma dívida cadastrada. Ótimo sinal!<br><button class="btn sm" data-act="new-debt" style="margin-top:10px">+ Adicionar dívida</button></div>'}</div>
   ${S.debts.length ? `<div class="total-line"><span>Total restante</span><span class="ci-val num">${brl(total)}</span></div>` : ''}`;
 }
 
 const VIEWS = { resumo: vResumo, agenda: vAgenda, contas: vContas, cartoes: vCartoes, dividas: vDividas };
-const FAB = { resumo: ['Lançamento', 'new-ev'], agenda: ['Lançamento', 'new-ev'], contas: ['Nova conta', 'new-acc'], cartoes: ['Novo cartão', 'new-card'], dividas: ['Nova dívida', 'new-debt'] };
+// Menu "Adicionar": a opção da aba atual aparece em destaque.
+const ADD_ITEMS = [
+  { act: 'add-pagar', title: 'Conta a pagar', sub: 'Boleto, aluguel, assinatura', tone: 'pay', tabs: ['resumo', 'agenda'],
+    icon: '<path d="M12 4v13M6 11l6 6 6-6"/><path d="M5 20h14"/>' },
+  { act: 'add-receber', title: 'Recebimento', sub: 'Salário, freela, Pix a receber', tone: 'recv', tabs: [],
+    icon: '<path d="M12 20V7M6 13l6-6 6 6"/><path d="M5 4h14"/>' },
+  { act: 'add-lembrete', title: 'Lembrete', sub: 'Compromisso sem valor', tone: 'remind', tabs: [],
+    icon: '<path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20.5h4"/>' },
+  { act: 'new-acc', title: 'Banco ou conta', sub: 'Nome e saldo atual', tone: 'accent', tabs: ['contas'],
+    icon: '<path d="M3 10l9-6 9 6M5 10v8M9.5 10v8M14.5 10v8M19 10v8M3 21h18"/>' },
+  { act: 'new-card', title: 'Cartão de crédito', sub: 'Limite, fechamento, vencimento', tone: 'accent', tabs: ['cartoes'],
+    icon: '<rect x="2.5" y="5" width="19" height="14" rx="2"/><path d="M2.5 10h19M6 15h4"/>' },
+  { act: 'add-compra', title: 'Compra no cartão', sub: 'À vista ou parcelada', tone: 'accent', tabs: [],
+    icon: '<path d="M4 5h2l2 10h10l2-7H7"/><circle cx="9" cy="19" r="1.4"/><circle cx="17" cy="19" r="1.4"/>' },
+  { act: 'new-debt', title: 'Dívida ou empréstimo', sub: 'Parcelas entram na agenda', tone: 'accent', tabs: ['dividas'],
+    icon: '<path d="M4 19h16M7 15l4-4 3 3 5-6"/>' },
+];
+function addMenu() {
+  const items = [...ADD_ITEMS].sort((a, b) => b.tabs.includes(UI.tab) - a.tabs.includes(UI.tab));
+  openSheet(`<h3>O que você quer adicionar?</h3>
+    <div class="add-grid">${items.map((it, i) => `<button class="add-tile tone-${it.tone}${i === 0 ? ' first' : ''}" data-act="${it.act}">
+      <span class="add-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${it.icon}</svg></span>
+      <span class="add-txt"><b>${it.title}</b><small>${it.sub}</small></span></button>`).join('')}</div>
+    <div class="actions"><button type="button" class="btn ghost" data-act="close">Fechar</button></div>`);
+}
 
 function render() {
   document.querySelectorAll('.nav button').forEach(b => b.classList.toggle('on', b.dataset.go === UI.tab));
   $('#view').innerHTML = VIEWS[UI.tab]();
-  const [label, act] = FAB[UI.tab];
-  $('#fab').innerHTML = ICON.plus + label; $('#fab').dataset.act = act;
-  if (act === 'new-ev') $('#fab').dataset.date = UI.tab === 'agenda' ? UI.sel : todayStr();
+  $('#fab').innerHTML = ICON.plus + 'Adicionar'; $('#fab').dataset.act = 'add-menu';
   $('#exbanner').hidden = !S.example;
   renderAvatar();
   applyTheme();
@@ -617,6 +642,12 @@ document.addEventListener('click', ev => {
     case 'toggle': toggle(key); break;
     case 'open-occ': openOcc(key); break;
     case 'new-ev': formEvent(null, date || todayStr()); break;
+    case 'add-menu': addMenu(); break;
+    case 'add-pagar': case 'add-receber': case 'add-lembrete':
+      formEvent({ type: act.slice(4), title: '', amount: 0, date: UI.tab === 'agenda' ? UI.sel : todayStr(), repeat: 'none', count: 2 }); break;
+    case 'add-compra':
+      if (!S.cards.length) { formCard(); toast('Cadastre um cartão primeiro'); break; }
+      formEvent({ type: 'pagar', title: '', amount: 0, date: todayStr(), repeat: 'none', count: 2, cardId: S.cards[0].id }); $('#sheet-panel h3').textContent = 'Nova compra no cartão'; break;
     case 'new-acc': formAccount(); break;
     case 'new-card': formCard(); break;
     case 'new-debt': formDebt(); break;

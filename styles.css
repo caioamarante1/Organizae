@@ -209,3 +209,21 @@ form.f { display: flex; flex-direction: column; gap: 12px; }
 .profile-stats { background: var(--surface-2); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; }
 .hello { margin: 4px 0 12px; color: var(--muted); font-size: 1rem; }
 .hello b { color: var(--ink); }
+
+/* Menu Adicionar */
+.add-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.add-tile { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; text-align: left; padding: 14px; border-radius: 14px;
+  border: 1px solid var(--line); background: var(--surface-2); min-width: 0; }
+.add-tile.first { grid-column: 1 / -1; flex-direction: row; align-items: center; border-color: var(--accent); background: var(--accent-soft); }
+.add-ic { width: 38px; height: 38px; border-radius: 11px; display: grid; place-items: center; background: var(--tone-soft); color: var(--tone); flex: none; }
+.add-ic svg { width: 21px; height: 21px; }
+.add-txt { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.add-txt b { font-size: .95rem; }
+.add-txt small { color: var(--muted); font-size: .78rem; line-height: 1.3; }
+.tone-pay { --tone: var(--pay); --tone-soft: var(--pay-soft); }
+.tone-recv { --tone: var(--recv); --tone-soft: var(--recv-soft); }
+.tone-remind { --tone: var(--remind); --tone-soft: var(--remind-soft); }
+.tone-accent { --tone: var(--accent); --tone-soft: var(--accent-soft); }
+.add-tile.first .add-ic { background: var(--surface); }
+.add-inline { font-family: var(--font-body); color: var(--accent); border-color: var(--accent); background: transparent; }
+.sub { margin: -4px 0 12px; color: var(--muted); font-size: .85rem; }
