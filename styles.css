@@ -9,6 +9,7 @@
   --accent: #36598f;
   --accent-ink: #ffffff;
   --accent-soft: #e0e7f2;
+  --logo-hat: #a9c2ea;
   --pay: #b9403a;
   --pay-soft: #f6e3e2;
   --recv: #217a5a;
@@ -23,14 +24,14 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     --bg: #11161d; --surface: #19212b; --surface-2: #1f2834; --ink: #e3e8ef; --muted: #8f9bac;
-    --line: #2b3542; --accent: #92b1e0; --accent-ink: #11161d; --accent-soft: #212e42;
+    --line: #2b3542; --accent: #92b1e0; --accent-ink: #11161d; --accent-soft: #212e42; --logo-hat: #36598f;
     --pay: #ec8079; --pay-soft: #3b2224; --recv: #5cc49b; --recv-soft: #17302a;
     --remind: #ddb56a; --remind-soft: #33291a; --shadow: none; color-scheme: dark;
   }
 }
 :root[data-theme="dark"] {
   --bg: #11161d; --surface: #19212b; --surface-2: #1f2834; --ink: #e3e8ef; --muted: #8f9bac;
-    --line: #2b3542; --accent: #92b1e0; --accent-ink: #11161d; --accent-soft: #212e42;
+    --line: #2b3542; --accent: #92b1e0; --accent-ink: #11161d; --accent-soft: #212e42; --logo-hat: #36598f;
     --pay: #ec8079; --pay-soft: #3b2224; --recv: #5cc49b; --recv-soft: #17302a;
     --remind: #ddb56a; --remind-soft: #33291a; --shadow: none; color-scheme: dark;
 }
@@ -57,7 +58,9 @@ body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-a
 .top { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5; background: var(--bg);
   display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-block: 14px 10px; }
 .brand { font-family: var(--font-display); font-weight: 700; font-size: 1.35rem; letter-spacing: -.02em; display: flex; align-items: center; gap: 8px; }
-.brand-mark { width: 26px; height: 26px; border-radius: 8px; background: var(--accent); display: grid; place-items: center; color: var(--accent-ink); font-size: .8rem; font-weight: 800; }
+.brand-mark { width: 30px; height: 30px; display: block; flex: none; }
+.brand-mark svg { width: 100%; height: 100%; display: block; }
+.brand-e { color: var(--accent); }
 .icon-btn { width: 40px; height: 40px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); display: grid; place-items: center; }
 .icon-btn svg { width: 20px; height: 20px; }
 

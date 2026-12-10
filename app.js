@@ -1,4 +1,4 @@
-/* Meu Caixa — controle financeiro pessoal (offline, dados no aparelho).
+/* Organizaê — controle financeiro pessoal (offline, dados no aparelho).
  * Organização:
  *   1. Utilidades (datas, dinheiro, html)
  *   2. Estado + persistência (localStorage)
@@ -648,7 +648,7 @@ document.addEventListener('click', ev => {
     }
     case 'arm-import': {
       let data; try { data = JSON.parse($('#bk-import').value); } catch (e) { toast('Texto inválido: cole o backup completo'); break; }
-      if (!data || !Array.isArray(data.accounts)) { toast('Esse texto não é um backup do Meu Caixa'); break; }
+      if (!data || !Array.isArray(data.accounts)) { toast('Esse texto não é um backup do Organizaê'); break; }
       if (twoStep(b, 'Toque de novo: substitui tudo')) { data.profile ||= S.profile; S = data; commit('Backup restaurado'); }
       break;
     }

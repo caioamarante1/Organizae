@@ -1,4 +1,4 @@
-# Meu Caixa
+# Organizaê
 
 Controle financeiro pessoal, offline e manual: contas/bancos (só saldo), cartões de crédito com fatura por fechamento/vencimento, dívidas parceladas e uma agenda de pagamentos e recebimentos.
 

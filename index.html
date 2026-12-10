@@ -3,15 +3,16 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Meu Caixa</title>
+<title>Organizaê</title>
 <meta name="theme-color" content="#e9edf2" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#10151c" media="(prefers-color-scheme: dark)">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
-<meta name="apple-mobile-web-app-title" content="Meu Caixa">
+<meta name="apple-mobile-web-app-title" content="Organizaê">
 <link rel="apple-touch-icon" href="icon-180.png">
-<link rel="icon" href="icon-192.png">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="icon" href="icon-192.png" sizes="192x192">
 <link rel="manifest" href="manifest.json">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&family=Manrope:wght@400;500;600;700;800&display=swap">
@@ -21,7 +22,7 @@
 <body>
 <div class="app">
   <header class="top">
-    <div class="brand"><span class="brand-mark">R$</span>Meu Caixa</div>
+    <div class="brand"><span class="brand-mark"><svg viewBox="0 0 100 100" aria-hidden="true"><rect width="100" height="100" rx="24" fill="var(--accent)"/><circle cx="50" cy="60" r="21" fill="none" stroke="var(--accent-ink)" stroke-width="9"/><polyline points="33,31 50,16 67,31" fill="none" stroke="var(--logo-hat)" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span>Organiza<span class="brand-e">ê</span></span></div>
     <button class="avatar" id="avatar" data-act="profile" aria-label="Abrir perfil"></button>
   </header>
   <div class="banner" id="exbanner" hidden><span>Você está vendo <b>dados de exemplo</b>.</span><button data-act="clear-example">Limpar e começar</button></div>
