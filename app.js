@@ -108,12 +108,13 @@ function sampleData() {
       { id: uid(), type: 'pagar', title: 'Restaurante', amount: 132, date: dateIn(ymAdd(cur, -1), 14), repeat: 'none', accountId: a2 },
       { id: uid(), type: 'pagar', title: 'Cinema', amount: 64, date: dateIn(ymAdd(cur, -1), 20), repeat: 'none', cardId: c2 },
       { id: uid(), type: 'pagar', title: 'Feira e açougue', amount: 178.4, date: addDays(t, 1), repeat: 'none', accountId: a2 },
+      { id: uid(), type: 'transferir', title: 'Guardar na reserva', amount: 300, date: dateIn(ymAdd(cur, -2), 6), repeat: 'monthly', fromId: a1, toId: a2 },
     ],
     done: {},
   };
   // No exemplo, tudo que venceu antes de hoje já aparece como pago/recebido.
   const prev = S; S = data;
-  occRange(ymAdd(cur, -3), cur).filter(o => o.date < t).forEach(o => { data.done[o.key] = { amount: o.amount, accountId: null }; });
+  occRange(ymAdd(cur, -3), cur).filter(o => o.date < t).forEach(o => { data.done[o.key] = o.type === 'transferir' ? { amount: o.amount, fromId: o.fromId, toId: o.toId } : { amount: o.amount, accountId: o.accountId }; });
   S = prev;
   return data;
 }
@@ -162,7 +163,7 @@ function occurrencesFor(ym) {
       date = dateIn(ym, +e.date.slice(8));
       if (e.repeat === 'installments') tag = `${k + 1}/${e.count}`;
     }
-    if (date) out.push({ key: `ev:${e.id}|${date}`, kind: 'ev', type: e.type, title: e.title, tag, amount: e.amount || 0, date, refId: e.id, accountId: e.accountId || null });
+    if (date) out.push({ key: `ev:${e.id}|${date}`, kind: 'ev', type: e.type, title: e.title, tag, amount: e.amount || 0, date, refId: e.id, accountId: e.accountId || null, fromId: e.fromId, toId: e.toId });
   }
   for (const c of S.cards) {
     const amount = Math.round(sum(faturaItems(c, ym).map(i => i.amount)) * 100) / 100;
@@ -245,19 +246,20 @@ const ICON = {
   left: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/></svg>',
   right: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>',
 };
-const typeLabel = { pagar: 'A pagar', receber: 'A receber', lembrete: 'Lembrete' };
+const typeLabel = { pagar: 'A pagar', receber: 'A receber', lembrete: 'Lembrete', transferir: 'Transferência' };
+const accName = id => S.accounts.find(a => a.id === id)?.name || 'conta excluída';
 
 function occItem(o, { showDate = true } = {}) {
   const late = !o.done && o.date < todayStr();
   const sign = o.type === 'receber' ? '+' : o.type === 'pagar' ? '−' : '';
-  const src = o.kind === 'card' ? 'Cartão' : o.kind === 'debt' ? 'Dívida' : typeLabel[o.type];
+  const src = o.type === 'transferir' ? `${esc(accName(o.fromId))} → ${esc(accName(o.toId))}` : o.kind === 'card' ? 'Cartão' : o.kind === 'debt' ? 'Dívida' : typeLabel[o.type];
   return `<div class="occ t-${o.type}${o.done ? ' is-done' : ''}">
     <button class="chk" data-act="toggle" data-key="${esc(o.key)}" aria-label="${o.done ? 'Desmarcar' : 'Marcar como feito'}: ${esc(o.title)}">${ICON.check}</button>
     <button class="occ-main" data-act="open-occ" data-key="${esc(o.key)}">
       <div class="occ-title">${esc(o.title)}${o.tag ? `<span class="tag">${esc(o.tag)}</span>` : ''}</div>
       <div class="occ-sub">${showDate ? fmtDate(o.date) + ' · ' : ''}${src}${late ? ' · <span class="pill-late">atrasado</span>' : ''}</div>
     </button>
-    <div class="amt">${o.type === 'lembrete' ? '' : sign + brl(o.amount)}</div>
+    <div class="amt">${o.type === 'lembrete' ? '' : o.type === 'transferir' ? '⇄ ' + brl(o.amount) : sign + brl(o.amount)}</div>
   </div>`;
 }
 const listOrEmpty = (arr, msg, opts) => arr.length ? `<div class="list">${arr.map(o => occItem(o, opts)).join('')}</div>` : `<div class="empty">${msg}</div>`;
@@ -291,7 +293,30 @@ function vResumo() {
   <h2 class="h">Próximos 15 dias <small>até ${fmtDate(until)}</small></h2>
   ${listOrEmpty(next, 'Nada vencendo nos próximos 15 dias.')}
   <h2 class="h">Contas <small><button class="btn ghost sm" data-go="contas">Ver todas</button></small></h2>
-  <div class="list">${S.accounts.map(a => `<div class="card-item"><div class="row"><div class="ci-name"><i class="swatch" style="background:${a.color}"></i><span>${esc(a.name)}</span></div><div class="ci-val num">${brl(a.balance)}</div></div></div>`).join('') || '<div class="empty">Cadastre seu primeiro banco na aba Contas.</div>'}</div>`;
+  <div class="list">${S.accounts.map(a => `<button class="card-item" data-act="acc-detail" data-id="${a.id}"><div class="row"><div class="ci-name"><i class="swatch" style="background:${a.color}"></i><span>${esc(a.name)}</span></div><div class="ci-val num">${brl(a.balance)}</div></div></button>`).join('') || '<div class="empty">Cadastre seu primeiro banco na aba Contas.</div>'}</div>`;
+}
+
+// Aviso de atrasados (pagamentos e recebimentos vencidos e não marcados, últimos 3 meses).
+function overdueList() { const t = todayStr(), cur = ymOf(t); return occRange(ymAdd(cur, -3), cur).filter(o => !o.done && o.date < t && o.type !== 'lembrete'); }
+function overdueAlert() {
+  const od = overdueList(); if (!od.length) return '';
+  const pay = od.filter(o => o.type !== 'receber'), rec = od.filter(o => o.type === 'receber');
+  const parts = [];
+  if (pay.length) parts.push(`<b>${pay.length} ${pay.length > 1 ? 'contas atrasadas' : 'conta atrasada'}</b> · <span class="num">${brl(sum(pay.map(o => o.amount)))}</span>`);
+  if (rec.length) parts.push(`${rec.length} ${rec.length > 1 ? 'recebimentos pendentes' : 'recebimento pendente'}`);
+  const oldest = od.reduce((a, o) => o.date < a ? o.date : a, od[0].date);
+  const days = Math.round((toDate(todayStr()) - toDate(oldest)) / 864e5);
+  return `<button class="alert" data-act="overdue">
+    <span class="alert-ic" aria-hidden="true">!</span>
+    <span class="alert-txt">${parts.join('<br>')}<small>A mais antiga venceu há ${days} ${days === 1 ? 'dia' : 'dias'}</small></span>
+    <span class="alert-go">Ver</span></button>`;
+}
+function overdueSheet() {
+  const od = overdueList();
+  openSheet(`<h3>Atrasados</h3>
+    <p class="muted" style="margin:-6px 0 14px">Toque no círculo para marcar como pago ou recebido. Se já não vale mais, toque no item para editar ou excluir.</p>
+    ${listOrEmpty(od, 'Nada atrasado. Tudo em dia!')}
+    <div class="actions"><button type="button" class="btn ghost" data-act="close">Fechar</button></div>`);
 }
 
 function vAgenda() {
@@ -320,7 +345,7 @@ function vAgenda() {
     body = `<div class="month-sum" style="margin-top:0"><div><div class="eyebrow">Entradas</div><div class="v num" style="color:var(--recv)">${brl(ent)}</div></div><div><div class="eyebrow">Saídas</div><div class="v num" style="color:var(--pay)">${brl(sai)}</div></div><div><div class="eyebrow">Resultado</div><div class="v num">${brl(ent - sai)}</div></div></div>` +
       (days.length ? days.map(d => `<h2 class="h">${fmtDate(d)}</h2>${listOrEmpty(byDay[d], '', { showDate: false })}`).join('') : '<div class="empty" style="margin-top:14px">Nenhum lançamento neste mês.</div>');
   }
-  return `<div class="month-nav">
+  return `${overdueAlert()}<div class="month-nav">
       <button class="icon-btn" data-act="month" data-d="-1" aria-label="Mês anterior">${ICON.left}</button>
       <div style="text-align:center"><div class="ttl">${cap(fmtMonth(ym))}</div>
         <div class="seg" role="group" aria-label="Modo de exibição"><button class="${UI.mode === 'mes' ? 'on' : ''}" data-act="mode" data-m="mes">Mês</button><button class="${UI.mode === 'lista' ? 'on' : ''}" data-act="mode" data-m="lista">Lista</button></div></div>
@@ -330,9 +355,9 @@ function vAgenda() {
 }
 
 function vContas() {
-  return `<h2 class="h" style="margin-top:6px">Contas e bancos <button class="btn sm add-inline" data-act="new-acc">+ Banco</button></h2>
-  <p class="sub">Sem dados bancários: só o nome e o saldo.</p>
-  <div class="list">${S.accounts.map(a => `<button class="card-item" data-act="edit-acc" data-id="${a.id}">
+  return `<h2 class="h" style="margin-top:6px">Contas e bancos <span class="h-actions">${S.accounts.length > 1 ? '<button class="btn sm add-inline" data-act="add-transfer">⇄ Transferir</button>' : ''}<button class="btn sm add-inline" data-act="new-acc">+ Banco</button></span></h2>
+  <p class="sub">Sem dados bancários: só o nome e o saldo. Toque em uma conta para ver o extrato.</p>
+  <div class="list">${S.accounts.map(a => `<button class="card-item" data-act="acc-detail" data-id="${a.id}">
     <div class="row"><div class="ci-name"><i class="swatch" style="background:${a.color}"></i><span>${esc(a.name)}</span></div><div class="ci-val num">${brl(a.balance)}</div></div>
     <div class="muted" style="font-size:.82rem">${esc(a.type)}</div></button>`).join('') || '<div class="empty">Nenhuma conta ainda.<br><button class="btn primary sm" data-act="new-acc" style="margin-top:10px">+ Adicionar banco</button></div>'}</div>
   ${S.accounts.length ? `<div class="total-line"><span>Total</span><span class="ci-val num">${brl(sum(S.accounts.map(a => a.balance)))}</span></div>` : ''}`;
@@ -467,6 +492,8 @@ const ADD_ITEMS = [
     icon: '<path d="M12 20V7M6 13l6-6 6 6"/><path d="M5 4h14"/>' },
   { act: 'add-lembrete', title: 'Lembrete', sub: 'Compromisso sem valor', tone: 'remind', tabs: [],
     icon: '<path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20.5h4"/>' },
+  { act: 'add-transfer', title: 'Transferência', sub: 'Entre suas contas: Pix, saque, poupança', tone: 'xfer', tabs: [],
+    icon: '<path d="M4 8h14l-3.5-3.5M20 16H6l3.5 3.5"/>' },
   { act: 'new-acc', title: 'Banco ou conta', sub: 'Nome e saldo atual', tone: 'accent', tabs: ['contas'],
     icon: '<path d="M3 10l9-6 9 6M5 10v8M9.5 10v8M14.5 10v8M19 10v8M3 21h18"/>' },
   { act: 'new-card', title: 'Cartão de crédito', sub: 'Limite, fechamento, vencimento', tone: 'accent', tabs: ['cartoes'],
@@ -534,7 +561,11 @@ function openSheet(html, onSubmit) {
   if (firstInput && window.matchMedia('(pointer:fine)').matches) firstInput.focus();
 }
 function closeSheet() { $('#sheet').hidden = true; $('#sheet-panel').innerHTML = ''; }
-function commit(msg) { save(); closeSheet(); render(); if (msg) toast(msg); }
+function commit(msg) {
+  save(); closeSheet(); render(); if (msg) toast(msg);
+  // Marcou algo pelo aviso de atrasados: volta para a lista se ainda houver itens.
+  if (UI.backToOverdue) { UI.backToOverdue = false; if (overdueList().length) overdueSheet(); }
+}
 let toastT;
 function toast(msg) { const el = $('#toast'); el.textContent = msg; el.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => el.hidden = true, 1800); }
 
@@ -631,6 +662,8 @@ function formAccount(a = null) {
     ${actions(!!a)}
   </form>`, d => {
     const obj = { id: a?.id || uid(), name: d.name.trim(), type: d.type, balance: parseMoney(d.balance), color: d.color };
+    const delta = a ? Math.round((obj.balance - a.balance) * 100) / 100 : 0;
+    if (delta) (S.adjusts ||= []).push({ id: uid(), accountId: a.id, date: todayStr(), delta });
     if (a) Object.assign(a, obj); else S.accounts.push(obj);
     commit(a ? 'Conta atualizada' : 'Conta criada');
   });
@@ -711,6 +744,104 @@ function formDebt(d = null) {
   $('#sheet-panel form').dataset.kind = 'debt'; $('#sheet-panel form').dataset.id = d?.id || '';
 }
 
+/* Transferências entre contas: S.done[key] = { amount, fromId, toId } e o dinheiro troca de conta. */
+function applyXfer(dn, dir = 1) { adjust(dn.fromId, -dir * dn.amount); adjust(dn.toId, dir * dn.amount); }
+
+function formTransfer(e = null, date = todayStr(), fromId = '') {
+  if (S.accounts.length < 2) { formAccount(); toast('Cadastre pelo menos duas contas para transferir'); return; }
+  const editing = !!(e && e.id);
+  const v = e || { title: 'Transferência', amount: 0, date, repeat: 'none', fromId: fromId || S.accounts[0].id, toId: S.accounts.find(a => a.id !== (fromId || S.accounts[0].id)).id };
+  const opts = sel => S.accounts.map(a => `<option value="${a.id}"${a.id === sel ? ' selected' : ''}>${esc(a.name)} (${brl(a.balance)})</option>`).join('');
+  openSheet(`<h3>${editing ? 'Editar transferência' : 'Transferência entre contas'}</h3>
+  <form class="f" id="f-xfer" autocomplete="off">
+    <label class="fl">De<select id="xf-from" name="fromId">${opts(v.fromId)}</select></label>
+    <div class="xf-swap"><button type="button" class="btn sm" data-act="xf-swap" aria-label="Inverter origem e destino">⇅ Inverter</button></div>
+    <label class="fl">Para<select id="xf-to" name="toId">${opts(v.toId)}</select></label>
+    <div class="two">
+      <label class="fl">Valor<input id="xf-amount" name="amount" inputmode="decimal" required placeholder="0,00" value="${moneyIn(v.amount)}"></label>
+      <label class="fl">Data<input id="xf-date" type="date" name="date" required value="${v.date}"></label>
+    </div>
+    <div class="two">
+      <label class="fl">Repetição<select id="xf-repeat" name="repeat"><option value="none">Não repete</option><option value="monthly"${v.repeat === 'monthly' ? ' selected' : ''}>Todo mês</option></select></label>
+      <label class="fl" data-end>Termina em (opcional)<input id="xf-end" type="month" name="endYm" value="${v.endYm || ''}"></label>
+    </div>
+    <label class="fl">Descrição<input id="xf-title" name="title" maxlength="60" value="${esc(v.title)}" placeholder="Ex.: Guardar na poupança, Saque"></label>
+    <p class="hint">Data de hoje ou passada: os saldos mudam na hora. Data futura: fica pendente na agenda até você confirmar. Transferências não contam como gasto nem receita.</p>
+    ${actions(editing)}
+  </form>`, d => {
+    if (d.fromId === d.toId) { toast('Escolha contas diferentes'); return; }
+    const amount = parseMoney(d.amount); if (!amount) { toast('Informe um valor'); return; }
+    const obj = { id: editing ? e.id : uid(), type: 'transferir', title: d.title.trim() || 'Transferência', amount, date: d.date, repeat: d.repeat,
+      endYm: d.repeat === 'monthly' && d.endYm ? d.endYm : undefined, fromId: d.fromId, toId: d.toId };
+    const prefix = `ev:${obj.id}|`;
+    // Ao editar: desfaz o que já tinha sido movimentado e refaz com os dados novos.
+    const oldKeys = Object.keys(S.done).filter(k => k.startsWith(prefix));
+    oldKeys.forEach(k => { applyXfer(S.done[k], -1); delete S.done[k]; });
+    if (editing) S.events[S.events.findIndex(x => x.id === e.id)] = obj; else S.events.push(obj);
+    const t = todayStr(), end = obj.repeat === 'monthly' ? ymOf(t) : ymOf(obj.date);
+    const occs = ymOf(obj.date) <= end ? occRange(ymOf(obj.date), end).filter(o => o.refId === obj.id) : [];
+    occs.forEach(o => {
+      if (editing ? oldKeys.includes(o.key) || (obj.repeat === 'none' && o.date <= t) : o.date <= t) {
+        S.done[o.key] = { amount, fromId: obj.fromId, toId: obj.toId }; applyXfer(S.done[o.key]);
+      }
+    });
+    commit(editing ? 'Transferência atualizada' : (obj.date <= t ? 'Transferência feita ✓' : 'Transferência agendada'));
+  });
+  const f = $('#f-xfer');
+  const sync = () => { f.querySelector('[data-end]').hidden = f.elements.repeat.value !== 'monthly'; };
+  f.addEventListener('change', sync); sync();
+  f.dataset.kind = 'event'; f.dataset.id = editing ? e.id : '';
+}
+
+function settleTransfer(o) {
+  openSheet(`<h3>Confirmar transferência</h3>
+  <p class="muted" style="margin:-6px 0 14px">${esc(accName(o.fromId))} → ${esc(accName(o.toId))} · ${fmtDate(o.date)}</p>
+  <form class="f" autocomplete="off">
+    <label class="fl">Valor transferido<input id="sx-amount" name="amount" inputmode="decimal" required value="${moneyIn(o.amount)}"></label>
+    <div class="actions"><span class="spacer"></span><button type="button" class="btn ghost" data-act="close">Cancelar</button><button class="btn primary">Confirmar</button></div>
+  </form>`, d => {
+    const amount = parseMoney(d.amount); if (!amount) { toast('Informe um valor'); return; }
+    S.done[o.key] = { amount, fromId: o.fromId, toId: o.toId }; applyXfer(S.done[o.key]);
+    commit('Transferência feita ✓');
+  });
+}
+
+/* Extrato da conta: tudo que foi marcado como pago/recebido nela, transferências e ajustes manuais. */
+function movements(accId) {
+  const cache = {}, find = key => { const ym = key.split('|')[1].slice(0, 7); return (cache[ym] ||= occurrencesFor(ym)).find(o => o.key === key); };
+  const out = [];
+  for (const [key, dn] of Object.entries(S.done)) {
+    if (dn.fromId === accId || dn.toId === accId) {
+      const o = find(key); if (!o) continue; const out_ = dn.fromId === accId;
+      out.push({ date: o.date, title: o.title, sub: out_ ? `Para ${accName(dn.toId)}` : `De ${accName(dn.fromId)}`, amount: out_ ? -dn.amount : dn.amount, xfer: true });
+    } else if (dn.accountId === accId) {
+      const o = find(key); if (!o) continue;
+      out.push({ date: o.date, title: o.title + (o.tag ? ` (${o.tag})` : ''), sub: o.kind === 'card' ? 'Fatura do cartão' : o.kind === 'debt' ? 'Parcela de dívida' : o.type === 'receber' ? 'Recebimento' : 'Pagamento', amount: o.type === 'receber' ? dn.amount : -dn.amount });
+    }
+  }
+  for (const ad of (S.adjusts || []).filter(x => x.accountId === accId)) out.push({ date: ad.date, title: 'Ajuste de saldo', sub: 'Saldo editado manualmente', amount: ad.delta, adj: true });
+  return out.sort((a, b) => b.date.localeCompare(a.date));
+}
+
+function accountSheet(a) {
+  const mv = movements(a.id).slice(0, 120);
+  const byMonth = []; mv.forEach(m => { const ym = ymOf(m.date); let g = byMonth.find(x => x.ym === ym); if (!g) byMonth.push(g = { ym, items: [] }); g.items.push(m); });
+  openSheet(`<div class="acc-head"><div class="ci-name"><i class="swatch" style="background:${a.color}"></i><span>${esc(a.name)}</span></div><span class="muted" style="font-size:.82rem">${esc(a.type)}</span></div>
+    <div class="eyebrow" style="margin-top:12px">Saldo atual</div>
+    <div class="big num acc-bal">${brl(a.balance)}</div>
+    <div class="actions" style="justify-content:flex-start;margin:10px 0 6px">
+      <button type="button" class="btn sm" data-act="edit-acc" data-id="${a.id}">Editar conta</button>
+      ${S.accounts.length > 1 ? `<button type="button" class="btn sm primary" data-act="add-transfer" data-from="${a.id}">⇄ Transferir</button>` : ''}
+    </div>
+    <h2 class="h">Extrato</h2>
+    ${byMonth.length ? byMonth.map(g => {
+      const inn = sum(g.items.filter(x => x.amount > 0).map(x => x.amount)), outt = sum(g.items.filter(x => x.amount < 0).map(x => -x.amount));
+      return `<div class="ext-month"><div class="ext-mh"><b>${cap(fmtMonth(g.ym))}</b><span class="num"><span class="in">+${brl(inn)}</span> · <span class="out">−${brl(outt)}</span></span></div>
+        <ul class="ext">${g.items.map(m => `<li class="${m.xfer ? 'x' : ''}"><span class="ext-d num">${m.date.slice(8)}</span><span class="ext-t"><b>${esc(m.title)}</b><small>${esc(m.sub)}</small></span><span class="ext-v num ${m.amount >= 0 ? 'in' : 'out'}">${m.amount >= 0 ? '+' : '−'}${brl(Math.abs(m.amount))}</span></li>`).join('')}</ul></div>`;
+    }).join('') : `<div class="empty">Nenhuma movimentação ainda.<br>Ao marcar um pagamento ou recebimento como feito escolhendo esta conta, ou ao fazer uma transferência, ele aparece aqui.</div>`}
+    <div class="actions"><button type="button" class="btn ghost" data-act="close">Fechar</button></div>`);
+}
+
 // Confirmar pagamento/recebimento: valor real + conta que movimenta.
 function settle(o) {
   const verb = o.type === 'receber' ? 'recebimento' : 'pagamento';
@@ -729,8 +860,11 @@ function settle(o) {
 }
 
 function toggle(key) {
+  UI.backToOverdue = $('#sheet-panel h3')?.textContent === 'Atrasados';
   const o = findOcc(key); if (!o) return;
   const dn = S.done[key];
+  if (dn && o.type === 'transferir') { applyXfer(dn, -1); delete S.done[key]; save(); render(); toast('Transferência desfeita e saldos revertidos'); return; }
+  if (!dn && o.type === 'transferir') { settleTransfer(o); return; }
   if (dn) {
     if (dn.accountId) adjust(dn.accountId, o.type === 'receber' ? -dn.amount : dn.amount);
     delete S.done[key]; save(); render(); toast(dn.accountId ? 'Desmarcado e saldo revertido' : 'Desmarcado'); return;
@@ -743,13 +877,16 @@ function openOcc(key) {
   const o = findOcc(key); if (!o) return;
   if (o.kind === 'card') cardDetail(S.cards.find(c => c.id === o.refId));
   else if (o.kind === 'debt') formDebt(S.debts.find(d => d.id === o.refId));
-  else formEvent(S.events.find(e => e.id === o.refId));
+  else { const ev = S.events.find(e => e.id === o.refId); if (ev.type === 'transferir') formTransfer(ev); else formEvent(ev); }
 }
 
 function doDelete(kind, id) {
   const clearDone = prefix => Object.keys(S.done).forEach(k => { if (k.startsWith(prefix)) delete S.done[k]; });
-  if (kind === 'event') { S.events = S.events.filter(e => e.id !== id); clearDone(`ev:${id}|`); }
-  if (kind === 'account') { S.accounts = S.accounts.filter(a => a.id !== id); [...S.events, ...S.cards, ...S.debts].forEach(x => { if (x.accountId === id) x.accountId = null; }); Object.values(S.done).forEach(dn => { if (dn.accountId === id) dn.accountId = null; }); }
+  if (kind === 'event') {
+    if (S.events.find(e => e.id === id)?.type === 'transferir') Object.keys(S.done).forEach(k => { if (k.startsWith(`ev:${id}|`)) applyXfer(S.done[k], -1); });
+    S.events = S.events.filter(e => e.id !== id); clearDone(`ev:${id}|`);
+  }
+  if (kind === 'account') { S.events = S.events.filter(e => e.fromId !== id && e.toId !== id); S.adjusts = (S.adjusts || []).filter(x => x.accountId !== id); S.accounts = S.accounts.filter(a => a.id !== id); [...S.events, ...S.cards, ...S.debts].forEach(x => { if (x.accountId === id) x.accountId = null; }); Object.values(S.done).forEach(dn => { if (dn.accountId === id) dn.accountId = null; }); }
   if (kind === 'card') { S.cards = S.cards.filter(c => c.id !== id); S.events = S.events.filter(e => e.cardId !== id); clearDone(`card:${id}|`); }
   if (kind === 'debt') { S.debts = S.debts.filter(d => d.id !== id); clearDone(`debt:${id}|`); }
   if (kind === 'category') { S.categories = S.categories.filter(c => c.id !== id); [...S.events, ...S.debts].forEach(x => { if (x.categoryId === id) delete x.categoryId; }); commit('Categoria excluída'); catsSheet(); return; }
@@ -854,6 +991,9 @@ document.addEventListener('click', ev => {
     case 'new-card': formCard(); break;
     case 'new-debt': formDebt(); break;
     case 'edit-acc': formAccount(S.accounts.find(a => a.id === id)); break;
+    case 'acc-detail': accountSheet(S.accounts.find(a => a.id === id)); break;
+    case 'add-transfer': formTransfer(null, UI.tab === 'agenda' ? UI.sel : todayStr(), b.dataset.from || ''); break;
+    case 'xf-swap': { const f = $('#f-xfer'), a = f.elements.fromId.value; f.elements.fromId.value = f.elements.toId.value; f.elements.toId.value = a; break; }
     case 'edit-card': formCard(S.cards.find(c => c.id === id)); break;
     case 'edit-debt': formDebt(S.debts.find(d => d.id === id)); break;
     case 'card-detail': cardDetail(S.cards.find(c => c.id === id)); break;
@@ -861,6 +1001,7 @@ document.addEventListener('click', ev => {
     case 'sel-day': UI.sel = date; render(); break;
     case 'month': UI.ym = ymAdd(UI.ym, +b.dataset.d); UI.sel = ymOf(todayStr()) === UI.ym ? todayStr() : UI.ym + '-01'; render(); break;
     case 'mode': UI.mode = b.dataset.m; render(); break;
+    case 'overdue': overdueSheet(); break;
     case 'today': UI.ym = ymOf(todayStr()); UI.sel = todayStr(); render(); break;
     case 'close': closeSheet(); break;
     case 'settings': settingsSheet(); break;

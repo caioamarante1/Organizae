@@ -37,10 +37,11 @@ Ao atualizar o código, aumente a versão em `sw.js` (`meucaixa-v1` → `meucaix
   accounts: [{ id, name, type, balance, color }],
   cards:    [{ id, name, limit, closingDay, dueDay, color, accountId, openingInvoice, openingYm }],
   debts:    [{ id, name, creditor, installmentValue, installments, paidBefore, firstYm, dueDay, accountId }],
-  events:   [{ id, type: 'pagar'|'receber'|'lembrete', title, amount, date, repeat: 'none'|'monthly'|'installments',
+  events:   [{ id, type: 'pagar'|'receber'|'lembrete'|'transferir', fromId, toId, title, amount, date, repeat: 'none'|'monthly'|'installments',
                count, endYm, accountId, cardId, notes }],
   categories: [{ id, name, kind: 'gasto'|'receita', slot }],   // slot 1–8 = cor da paleta, 0 = cinza
   prefs:    { chart: 'pie'|'bars', kind: 'gasto'|'receita' },
+  adjusts:  [{ id, accountId, date, delta }],   // ajustes manuais de saldo (aparecem no extrato)
   done:     { '<chave da ocorrência>': { amount, accountId } }
 }
 ```
@@ -51,7 +52,6 @@ Marcar como pago grava em `done` e, se escolher uma conta, movimenta o saldo; de
 
 ## Ideias de próximos passos
 
-- Transferência entre contas
 - Notificações de vencimento (Web Push funciona em PWA instalado no iOS 16.4+, mas exige um servidor)
 - Sincronizar entre aparelhos (ex.: Supabase ou Firebase no plano grátis)
 - Migrar para Vite + TypeScript quando o código crescer
