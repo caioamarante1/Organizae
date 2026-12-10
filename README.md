@@ -39,16 +39,18 @@ Ao atualizar o código, aumente a versão em `sw.js` (`meucaixa-v1` → `meucaix
   debts:    [{ id, name, creditor, installmentValue, installments, paidBefore, firstYm, dueDay, accountId }],
   events:   [{ id, type: 'pagar'|'receber'|'lembrete', title, amount, date, repeat: 'none'|'monthly'|'installments',
                count, endYm, accountId, cardId, notes }],
+  categories: [{ id, name, kind: 'gasto'|'receita', slot }],   // slot 1–8 = cor da paleta, 0 = cinza
+  prefs:    { chart: 'pie'|'bars', kind: 'gasto'|'receita' },
   done:     { '<chave da ocorrência>': { amount, accountId } }
 }
 ```
 
 As ocorrências da agenda são **geradas** a cada mês por `occurrencesFor(ym)` a partir de eventos, faturas e parcelas.
+Os gráficos usam `breakdown(ym, kind)`, que agrupa os lançamentos do mês por categoria (compras no cartão contam no mês da fatura).
 Marcar como pago grava em `done` e, se escolher uma conta, movimenta o saldo; desmarcar reverte.
 
 ## Ideias de próximos passos
 
-- Categorias e gráfico de gastos por categoria
 - Transferência entre contas
 - Notificações de vencimento (Web Push funciona em PWA instalado no iOS 16.4+, mas exige um servidor)
 - Sincronizar entre aparelhos (ex.: Supabase ou Firebase no plano grátis)

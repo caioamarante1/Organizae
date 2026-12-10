@@ -39,23 +39,47 @@ const $ = sel => document.querySelector(sel);
 const COLORS = ['#2a52c4', '#7b3fe4', '#e0712c', '#1c8551', '#c2332f', '#0f8a9a', '#c79a12', '#5b6a67'];
 const ACC_TYPES = ['Conta corrente', 'Poupança', 'Carteira', 'Investimento', 'Conta digital'];
 
+/* Categorias: `slot` é uma das 8 cores da paleta de gráficos (--s1…--s8, validada para daltonismo) ou 0 = cinza. */
+const DEFAULT_CATS = [
+  ['moradia', 'Moradia', 'gasto', 1], ['alimentacao', 'Alimentação', 'gasto', 2], ['transporte', 'Transporte', 'gasto', 3],
+  ['contas', 'Contas da casa', 'gasto', 4], ['lazer', 'Lazer e assinaturas', 'gasto', 5], ['saude', 'Saúde', 'gasto', 6],
+  ['compras', 'Compras', 'gasto', 7], ['dividas', 'Dívidas', 'gasto', 8], ['outros', 'Outros gastos', 'gasto', 0],
+  ['salario', 'Salário', 'receita', 1], ['extra', 'Renda extra', 'receita', 3], ['outras-receitas', 'Outras receitas', 'receita', 0],
+];
+const defaultCategories = () => DEFAULT_CATS.map(([id, name, kind, slot]) => ({ id, name, kind, slot }));
+// Palavras-chave para sugerir a categoria pelo nome do lançamento.
+const CAT_HINTS = [
+  [/aluguel|condom|iptu/i, 'moradia'],
+  [/luz|energia|água|agua|internet|g[áa]s\b|telefone|celular/i, 'contas'],
+  [/mercado|ifood|restaurante|padaria|lanche|almoço|almoco|feira|açougue/i, 'alimentacao'],
+  [/uber|\b99\b|combust|gasolina|[ôo]nibus|metr[ôo]|estacion|ipva|ped[áa]gio/i, 'transporte'],
+  [/farm[áa]cia|m[ée]dic|consulta|dentista|plano de sa[úu]de|academia|exame/i, 'saude'],
+  [/cinema|viagem|show|\bbar\b|netflix|spotify|streaming|prime|disney|youtube|jogo|assinatura/i, 'lazer'],
+  [/roupa|loja|shopping|notebook|amazon|shopee|eletr[ôo]n/i, 'compras'],
+  [/empr[ée]stimo|financiamento/i, 'dividas'],
+  [/sal[áa]rio/i, 'salario'],
+  [/freela|bico|extra|venda/i, 'extra'],
+];
+
 /* ───────────── 2. Estado ───────────── */
 const KEY = 'meucaixa.v1';
 let S = null;
 try { S = JSON.parse(localStorage.getItem(KEY)); } catch (e) { /* storage bloqueado */ }
 if (!S || !Array.isArray(S.accounts)) S = sampleData();
 S.profile ||= { name: '', photo: '', theme: 'auto' };
+S.categories ||= defaultCategories();
+S.prefs ||= { chart: 'pie', kind: 'gasto' };
 
 function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { /* ignora */ } }
 // O perfil (nome, foto, tema) é mantido ao limpar os dados.
-function emptyData() { return { version: 1, example: false, profile: S?.profile || { name: '', photo: '', theme: 'auto' }, accounts: [], cards: [], debts: [], events: [], done: {} }; }
+function emptyData() { return { version: 1, example: false, profile: S?.profile || { name: '', photo: '', theme: 'auto' }, categories: S?.categories || defaultCategories(), prefs: S?.prefs || { chart: 'pie', kind: 'gasto' }, accounts: [], cards: [], debts: [], events: [], done: {} }; }
 
 function sampleData() {
   const t = todayStr(), cur = ymOf(t);
   const a1 = uid(), a2 = uid(), c1 = uid(), c2 = uid();
   const card1Due = nextDueYm({ closingDay: 3, dueDay: 10 }, t);
   const data = {
-    version: 1, example: true, profile: S?.profile || { name: '', photo: '', theme: 'auto' },
+    version: 1, example: true, profile: S?.profile || { name: '', photo: '', theme: 'auto' }, categories: S?.categories || defaultCategories(), prefs: S?.prefs || { chart: 'pie', kind: 'gasto' },
     accounts: [
       { id: a1, name: 'Banco Azul', type: 'Conta corrente', balance: 2340.5, color: COLORS[0] },
       { id: a2, name: 'Banco Roxo', type: 'Conta digital', balance: 860.15, color: COLORS[1] },
@@ -79,6 +103,11 @@ function sampleData() {
       { id: uid(), type: 'pagar', title: 'Notebook', amount: 389.9, date: dateIn(ymAdd(cur, -2), 12), repeat: 'installments', count: 10, cardId: c1 },
       { id: uid(), type: 'pagar', title: 'Streaming', amount: 39.9, date: dateIn(ymAdd(cur, -1), 8), repeat: 'monthly', cardId: c2 },
       { id: uid(), type: 'pagar', title: 'Mercado', amount: 486.2, date: addDays(t, -3), repeat: 'none', cardId: c2 },
+      { id: uid(), type: 'pagar', title: 'Combustível', amount: 250, date: dateIn(ymAdd(cur, -3), 6), repeat: 'monthly', cardId: c1 },
+      { id: uid(), type: 'pagar', title: 'Farmácia', amount: 86.5, date: dateIn(ymAdd(cur, -2), 18), repeat: 'none', accountId: a1 },
+      { id: uid(), type: 'pagar', title: 'Restaurante', amount: 132, date: dateIn(ymAdd(cur, -1), 14), repeat: 'none', accountId: a2 },
+      { id: uid(), type: 'pagar', title: 'Cinema', amount: 64, date: dateIn(ymAdd(cur, -1), 20), repeat: 'none', cardId: c2 },
+      { id: uid(), type: 'pagar', title: 'Feira e açougue', amount: 178.4, date: addDays(t, 1), repeat: 'none', accountId: a2 },
     ],
     done: {},
   };
@@ -170,7 +199,46 @@ function debtStatus(d) {
 function adjust(accountId, delta) { const a = S.accounts.find(x => x.id === accountId); if (a) a.balance = Math.round((a.balance + delta) * 100) / 100; }
 
 /* ───────────── 4. Views ───────────── */
-const UI = { tab: 'resumo', ym: ymOf(todayStr()), sel: todayStr(), mode: 'mes' };
+/* Categorias e relatório */
+const NO_CAT = { id: '', name: 'Sem categoria', kind: 'gasto', slot: 0 };
+const catById = id => S.categories.find(c => c.id === id);
+const catColor = c => `var(--s${c?.slot || 0})`;
+const kindOf = type => type === 'receber' ? 'receita' : 'gasto';
+function guessCat(title, type) {
+  const kind = kindOf(type);
+  for (const [re, id] of CAT_HINTS) { const c = catById(id); if (c && c.kind === kind && re.test(title || '')) return id; }
+  return '';
+}
+function fallbackCat(kind) { const id = kind === 'receita' ? 'outras-receitas' : 'outros'; return catById(id) ? id : ''; }
+// Categoria efetiva de um lançamento: a escolhida, senão a sugerida pelo nome, senão "Outros".
+function catOf(e) { return (e.categoryId && catById(e.categoryId)) ? e.categoryId : (guessCat(e.title, e.type) || fallbackCat(kindOf(e.type))); }
+
+// Gastos (ou receitas) de um mês agrupados por categoria.
+// Compras no cartão contam no mês em que a fatura vence (é quando o dinheiro sai).
+function breakdown(ym, kind) {
+  const rows = [];
+  for (const o of occurrencesFor(ym)) {
+    if (kind === 'receita') {
+      if (o.type === 'receber') rows.push({ cat: catOf(S.events.find(x => x.id === o.refId)), title: o.title, tag: o.tag, amount: o.amount, date: o.date });
+      continue;
+    }
+    if (o.type !== 'pagar') continue;
+    if (o.kind === 'ev') rows.push({ cat: catOf(S.events.find(x => x.id === o.refId)), title: o.title, tag: o.tag, amount: o.amount, date: o.date });
+    else if (o.kind === 'debt') { const d = S.debts.find(x => x.id === o.refId); rows.push({ cat: catById(d.categoryId) ? d.categoryId : (catById('dividas') ? 'dividas' : fallbackCat('gasto')), title: o.title, tag: o.tag, amount: o.amount, date: o.date }); }
+    else if (o.kind === 'card') {
+      const c = S.cards.find(x => x.id === o.refId);
+      for (const it of faturaItems(c, ym)) rows.push({ cat: it.ev ? catOf(it.ev) : fallbackCat('gasto'), title: it.title, tag: it.tag, amount: it.amount, date: o.date, card: c.name });
+    }
+  }
+  const map = new Map();
+  for (const r of rows) {
+    if (!map.has(r.cat)) map.set(r.cat, { cat: catById(r.cat) || NO_CAT, total: 0, items: [] });
+    const g = map.get(r.cat); g.total += r.amount; g.items.push(r);
+  }
+  return [...map.values()].map(g => ({ ...g, total: Math.round(g.total * 100) / 100, items: g.items.sort((a, b) => b.amount - a.amount) })).sort((a, b) => b.total - a.total);
+}
+
+const UI = { tab: 'resumo', ym: ymOf(todayStr()), sel: todayStr(), mode: 'mes', gym: ymOf(todayStr()), gend: ymOf(todayStr()), gsel: null };
 const ICON = {
   check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
   plus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
@@ -302,7 +370,95 @@ function vDividas() {
   ${S.debts.length ? `<div class="total-line"><span>Total restante</span><span class="ci-val num">${brl(total)}</span></div>` : ''}`;
 }
 
-const VIEWS = { resumo: vResumo, agenda: vAgenda, contas: vContas, cartoes: vCartoes, dividas: vDividas };
+const brlShort = v => v >= 1000 ? 'R$ ' + (v / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + ' mil' : 'R$ ' + Math.round(v).toLocaleString('pt-BR');
+const pct = (v, t) => t ? (v / t * 100) : 0;
+const fmtPct = p => (p < 10 ? p.toLocaleString('pt-BR', { maximumFractionDigits: 1 }) : Math.round(p).toLocaleString('pt-BR')) + '%';
+
+// Fatia de rosca (donut) entre os ângulos a0 e a1, em radianos, a partir do topo.
+function arcPath(cx, cy, R, r, a0, a1) {
+  if (a1 - a0 >= Math.PI * 2 - 1e-6) return arcPath(cx, cy, R, r, a0, a0 + Math.PI) + arcPath(cx, cy, R, r, a0 + Math.PI, a1 - 1e-6);
+  const p = (rad, a) => [cx + rad * Math.sin(a), cy - rad * Math.cos(a)].map(n => n.toFixed(2)).join(' ');
+  const large = a1 - a0 > Math.PI ? 1 : 0;
+  return `M${p(R, a0)} A${R} ${R} 0 ${large} 1 ${p(R, a1)} L${p(r, a1)} A${r} ${r} 0 ${large} 0 ${p(r, a0)} Z`;
+}
+
+function vGraficos() {
+  const ym = UI.gym, kind = S.prefs.kind, chart = S.prefs.chart;
+  const all = breakdown(ym, kind), total = sum(all.map(g => g.total));
+  // Mais de 8 categorias: as menores viram "Outras" (cinza), para as cores continuarem distinguíveis.
+  let groups = all;
+  if (all.length > 8) { const rest = all.slice(7); groups = [...all.slice(0, 7), { cat: { id: '_rest', name: `Outras (${rest.length})`, slot: 0 }, total: sum(rest.map(g => g.total)), items: rest.flatMap(g => g.items) }]; }
+  const prevTotal = sum(breakdown(ymAdd(ym, -1), kind).map(g => g.total));
+  const diff = prevTotal ? (total - prevTotal) / prevTotal * 100 : null;
+  const sel = groups.find(g => g.cat.id === UI.gsel) || null;
+  const word = kind === 'gasto' ? 'gastos' : 'receitas';
+
+  let chartHtml = '';
+  if (!groups.length) chartHtml = `<div class="empty">Nenhum lançamento de ${word} em ${fmtMonth(ym)}.</div>`;
+  else if (chart === 'pie') {
+    let a = 0;
+    const slices = groups.map(g => {
+      const a0 = a, a1 = a + g.total / total * Math.PI * 2; a = a1;
+      const dim = sel && sel !== g ? ' dim' : '';
+      return `<path class="slice${dim}" d="${arcPath(110, 110, 100, 62, a0, a1)}" fill="${catColor(g.cat)}" data-act="gsel" data-id="${esc(g.cat.id)}"><title>${esc(g.cat.name)}: ${brl(g.total)} (${fmtPct(pct(g.total, total))})</title></path>`;
+    }).join('');
+    const center = sel
+      ? `<text x="110" y="96" class="pc-l">${esc(sel.cat.name.length > 18 ? sel.cat.name.slice(0, 17) + '…' : sel.cat.name)}</text><text x="110" y="122" class="pc-v">${fmtPct(pct(sel.total, total))}</text><text x="110" y="142" class="pc-s">${brl(sel.total)}</text>`
+      : `<text x="110" y="100" class="pc-l">Total</text><text x="110" y="126" class="pc-v sm">${brlShort(total)}</text>`;
+    chartHtml = `<div class="pie-wrap"><svg viewBox="0 0 220 220" class="pie" role="img" aria-label="Gráfico de setores de ${word} por categoria">${slices}${center}</svg></div>`;
+  }
+  const max = Math.max(...groups.map(g => g.total), 1);
+  const rows = groups.map(g => {
+    const p = pct(g.total, total), on = sel === g ? ' on' : '';
+    return `<details class="cat-row${on}"${sel === g ? ' open' : ''}>
+      <summary data-act="gsel" data-id="${esc(g.cat.id)}">
+        <span class="cr-top"><i class="swatch" style="background:${catColor(g.cat)}"></i><span class="cr-name">${esc(g.cat.name)}</span><span class="cr-pct num">${fmtPct(p)}</span><span class="cr-val num">${brl(g.total)}</span></span>
+        ${chart === 'bars' ? `<span class="cr-bar"><i style="width:${(g.total / max * 100).toFixed(1)}%;background:${catColor(g.cat)}"></i></span>` : ''}
+      </summary>
+      <ul class="cr-items">${g.items.map(it => `<li><span>${esc(it.title)}${it.tag ? ` <span class="tag t-pagar">${esc(it.tag)}</span>` : ''}${it.card ? ` <span class="muted">· ${esc(it.card)}</span>` : ''}</span><span class="num">${brl(it.amount)}</span></li>`).join('')}</ul>
+    </details>`;
+  }).join('');
+
+  // Evolução: total dos últimos 6 meses (uma série, toque para escolher o mês).
+  // A janela de 6 meses fica parada; só anda quando o mês escolhido sai dela (setas do topo).
+  if (ym > UI.gend) UI.gend = ym;
+  if (ym < ymAdd(UI.gend, -5)) UI.gend = ymAdd(ym, 5);
+  const months = []; for (let k = -5; k <= 0; k++) months.push(ymAdd(UI.gend, k));
+  const totals = months.map(m => sum(breakdown(m, kind).map(g => g.total)));
+  const tmax = Math.max(...totals, 1), W = 320, H = 150, base = 120, top = 26, bw = 30, step = W / 6;
+  const bars = months.map((m, i) => {
+    const h = Math.max(totals[i] ? 3 : 0, (totals[i] / tmax) * (base - top)), x = step * i + (step - bw) / 2, y = base - h, isSel = m === ym;
+    const r = Math.min(4, h);
+    const d = h ? `M${x} ${base} V${y + r} Q${x} ${y} ${x + r} ${y} H${x + bw - r} Q${x + bw} ${y} ${x + bw} ${y + r} V${base} Z` : '';
+    return `<g class="mbar${isSel ? ' sel' : ''}" data-act="gmonth" data-ym="${m}"><rect x="${step * i}" y="0" width="${step}" height="${H}" fill="transparent"/>
+      ${d ? `<path d="${d}"/>` : ''}<title>${cap(fmtMonth(m))}: ${brl(totals[i])}</title>
+      ${isSel ? `<text x="${x + bw / 2}" y="${y - 8}" class="mv">${brlShort(totals[i])}</text>` : ''}
+      <text x="${x + bw / 2}" y="${base + 20}" class="ml">${fmtMonthShort(m).split('/')[0]}</text></g>`;
+  }).join('');
+
+  return `<div class="month-nav">
+      <button class="icon-btn" data-act="gmonth-step" data-d="-1" aria-label="Mês anterior">${ICON.left}</button>
+      <div class="ttl">${cap(fmtMonth(ym))}</div>
+      <button class="icon-btn" data-act="gmonth-step" data-d="1" aria-label="Próximo mês">${ICON.right}</button>
+    </div>
+    <div class="g-controls">
+      <div class="seg" role="group" aria-label="Tipo"><button class="${kind === 'gasto' ? 'on' : ''}" data-act="gkind" data-v="gasto">Gastos</button><button class="${kind === 'receita' ? 'on' : ''}" data-act="gkind" data-v="receita">Receitas</button></div>
+      <div class="seg" role="group" aria-label="Gráfico"><button class="${chart === 'pie' ? 'on' : ''}" data-act="gchart" data-v="pie">Setores</button><button class="${chart === 'bars' ? 'on' : ''}" data-act="gchart" data-v="bars">Barras</button></div>
+    </div>
+    <section class="hero g-hero">
+      <div class="eyebrow">Total de ${word} no mês</div>
+      <div class="big num">${brl(total)}</div>
+      <div class="forecast">${diff === null ? 'Sem dados do mês anterior para comparar.' : `${diff >= 0 ? '▲' : '▼'} <b class="num">${fmtPct(Math.abs(diff))}</b> em relação a ${fmtMonth(ymAdd(ym, -1)).split(' ')[0]} (${brl(prevTotal)})`}</div>
+      ${chartHtml}
+      ${groups.length ? `<div class="cat-list">${rows}</div>` : ''}
+    </section>
+    <h2 class="h">Últimos 6 meses <small>toque para ver o mês</small></h2>
+    <div class="cal"><svg viewBox="0 0 ${W} ${H}" class="mchart" role="img" aria-label="Total de ${word} nos últimos 6 meses"><line x1="0" x2="${W}" y1="${base}" y2="${base}" class="axis"/>${bars}</svg></div>
+    ${ym !== ymOf(todayStr()) ? `<div style="text-align:center;margin-top:12px"><button class="btn sm" data-act="gtoday">Voltar para o mês atual</button></div>` : ''}
+    <p class="sub" style="margin-top:12px">Compras no cartão contam no mês em que a fatura vence. Lançamentos sem categoria são classificados pelo nome. <button class="btn ghost sm" data-act="cats">Gerenciar categorias</button></p>`;
+}
+
+const VIEWS = { resumo: vResumo, agenda: vAgenda, contas: vContas, cartoes: vCartoes, dividas: vDividas, graficos: vGraficos };
 // Menu "Adicionar": a opção da aba atual aparece em destaque.
 const ADD_ITEMS = [
   { act: 'add-pagar', title: 'Conta a pagar', sub: 'Boleto, aluguel, assinatura', tone: 'pay', tabs: ['resumo', 'agenda'],
@@ -408,7 +564,10 @@ function formEvent(e = null, date = todayStr()) {
       <label class="fl" data-count>Nº de parcelas<input id="ev-count" type="number" name="count" min="2" max="120" value="${v.count || 2}"></label>
       <label class="fl" data-end>Termina em (opcional)<input id="ev-end" type="month" name="endYm" value="${v.endYm || ''}"></label>
     </div>
-    <label class="fl" data-money><span data-src-label>Pagar com</span><select id="ev-src" name="src">${srcOpts}</select></label>
+    <div class="two">
+      <label class="fl" data-money><span data-src-label>Pagar com</span><select id="ev-src" name="src">${srcOpts}</select></label>
+      <label class="fl" data-money>Categoria<select id="ev-cat" name="categoryId"></select></label>
+    </div>
     <p class="hint" data-hint></p>
     <label class="fl">Observação<textarea id="ev-notes" name="notes" maxlength="300">${esc(v.notes || '')}</textarea></label>
     ${actions(editing)}
@@ -420,6 +579,7 @@ function formEvent(e = null, date = todayStr()) {
       repeat: d.repeat, count: d.repeat === 'installments' ? Math.max(2, +d.count || 2) : undefined,
       endYm: d.repeat === 'monthly' && d.endYm ? d.endYm : undefined,
       accountId: !isRem && kind === 'acc' ? ref : null, cardId: d.type === 'pagar' && kind === 'card' ? ref : null, notes: d.notes?.trim() || undefined,
+      categoryId: isRem ? undefined : (d.categoryId || undefined),
     };
     if (!isRem && !obj.amount) { toast('Informe um valor'); return; }
     if (editing) S.events[S.events.findIndex(x => x.id === e.id)] = obj; else S.events.push(obj);
@@ -440,6 +600,19 @@ function formEvent(e = null, date = todayStr()) {
     f.querySelector('[data-hint]').textContent = hints.join(' ');
     f.querySelector('[data-hint]').hidden = !hints.length;
   };
+  // Categoria: lista conforme o tipo; sugere pelo nome até a pessoa escolher manualmente.
+  const catSel = f.elements.categoryId;
+  let catTouched = !!v.categoryId, catKind = '';
+  const fillCats = () => {
+    const k = kindOf(f.type.value); if (k === catKind) return; catKind = k;
+    const keep = catSel.value || v.categoryId || '';
+    catSel.innerHTML = S.categories.filter(c => c.kind === k).map(c => `<option value="${c.id}">${esc(c.name)}</option>`).join('');
+    catSel.value = catById(keep)?.kind === k ? keep : (guessCat(f.elements.title.value, f.type.value) || fallbackCat(k));
+  };
+  const autoCat = () => { if (catTouched) return; const g = guessCat(f.elements.title.value, f.type.value); catSel.value = g || fallbackCat(catKind); };
+  catSel.addEventListener('change', () => { catTouched = true; });
+  f.elements.title.addEventListener('input', autoCat);
+  f.addEventListener('change', fillCats); fillCats();
   f.addEventListener('change', sync); sync();
   f.dataset.kind = 'event'; f.dataset.id = editing ? e.id : '';
 }
@@ -511,7 +684,10 @@ function formDebt(d = null) {
   openSheet(`<h3>${d ? 'Editar dívida' : 'Nova dívida'}</h3>
   <form class="f" autocomplete="off">
     <label class="fl">Descrição<input id="debt-name" name="name" required maxlength="60" value="${esc(v.name)}" placeholder="Ex.: Empréstimo, Financiamento do carro"></label>
-    <label class="fl">Credor (opcional)<input id="debt-cred" name="creditor" maxlength="60" value="${esc(v.creditor)}" placeholder="Banco, loja ou pessoa"></label>
+    <div class="two">
+      <label class="fl">Credor (opcional)<input id="debt-cred" name="creditor" maxlength="60" value="${esc(v.creditor)}" placeholder="Banco, loja ou pessoa"></label>
+      <label class="fl">Categoria<select id="debt-cat" name="categoryId">${S.categories.filter(c => c.kind === 'gasto').map(c => `<option value="${c.id}"${c.id === (v.categoryId || 'dividas') ? ' selected' : ''}>${esc(c.name)}</option>`).join('')}</select></label>
+    </div>
     <div class="two">
       <label class="fl">Valor da parcela<input id="debt-val" name="installmentValue" inputmode="decimal" required placeholder="0,00" value="${moneyIn(v.installmentValue)}"></label>
       <label class="fl">Total de parcelas<input id="debt-n" type="number" name="installments" min="1" max="480" required value="${v.installments}"></label>
@@ -527,7 +703,7 @@ function formDebt(d = null) {
     <p class="hint">Cada parcela restante aparece na agenda. Marque como paga e ela sai do saldo da conta escolhida.</p>
     ${actions(!!d)}
   </form>`, f => {
-    const obj = { id: d?.id || uid(), name: f.name.trim(), creditor: f.creditor.trim(), installmentValue: parseMoney(f.installmentValue), installments: Math.max(1, +f.installments), paidBefore: Math.max(0, Math.min(+f.paidBefore || 0, +f.installments)), firstYm: f.firstYm, dueDay: +f.dueDay, accountId: f.accountId || null };
+    const obj = { id: d?.id || uid(), name: f.name.trim(), creditor: f.creditor.trim(), installmentValue: parseMoney(f.installmentValue), installments: Math.max(1, +f.installments), paidBefore: Math.max(0, Math.min(+f.paidBefore || 0, +f.installments)), firstYm: f.firstYm, dueDay: +f.dueDay, accountId: f.accountId || null, categoryId: f.categoryId || undefined };
     if (!obj.installmentValue) { toast('Informe o valor da parcela'); return; }
     if (d) Object.assign(d, obj); else S.debts.push(obj);
     commit(d ? 'Dívida atualizada' : 'Dívida criada');
@@ -576,6 +752,7 @@ function doDelete(kind, id) {
   if (kind === 'account') { S.accounts = S.accounts.filter(a => a.id !== id); [...S.events, ...S.cards, ...S.debts].forEach(x => { if (x.accountId === id) x.accountId = null; }); Object.values(S.done).forEach(dn => { if (dn.accountId === id) dn.accountId = null; }); }
   if (kind === 'card') { S.cards = S.cards.filter(c => c.id !== id); S.events = S.events.filter(e => e.cardId !== id); clearDone(`card:${id}|`); }
   if (kind === 'debt') { S.debts = S.debts.filter(d => d.id !== id); clearDone(`debt:${id}|`); }
+  if (kind === 'category') { S.categories = S.categories.filter(c => c.id !== id); [...S.events, ...S.debts].forEach(x => { if (x.categoryId === id) delete x.categoryId; }); commit('Categoria excluída'); catsSheet(); return; }
   commit('Excluído');
 }
 
@@ -600,6 +777,7 @@ function profileSheet() {
         <div>Contas<b class="num">${S.accounts.length}</b></div><div>Cartões<b class="num">${S.cards.length}</b></div>
         <div>Dívidas<b class="num">${S.debts.length}</b></div><div>Contas pagas no mês<b class="num">${paidMonth} de ${totalMonth}</b></div>
       </div>
+      <button type="button" class="btn" data-act="cats" style="text-align:left">Categorias</button>
       <button type="button" class="btn" data-act="settings" style="text-align:left">Dados e backup</button>
       <div class="actions"><span class="spacer"></span><button type="button" class="btn ghost" data-act="close">Cancelar</button><button class="btn primary">Salvar</button></div>
     </form>`, d => {
@@ -613,6 +791,30 @@ function profileSheet() {
     try { p.photo = await shrinkPhoto(file); refresh(); } catch (e) { toast('Não consegui abrir essa imagem'); }
   });
   $('#pf-remove').addEventListener('click', () => { p.photo = ''; refresh(); });
+}
+
+function catsSheet() {
+  openSheet(`<h3>Categorias</h3>
+    ${['gasto', 'receita'].map(k => `<h2 class="h" style="margin-top:8px">${k === 'gasto' ? 'Gastos' : 'Receitas'} <button class="btn sm add-inline" data-act="new-cat" data-kind="${k}">+ Nova</button></h2>
+      <div class="list">${S.categories.filter(c => c.kind === k).map(c => `<button class="card-item cat-edit" data-act="edit-cat" data-id="${c.id}"><span class="ci-name"><i class="swatch" style="background:${catColor(c)}"></i><span>${esc(c.name)}</span></span><span class="muted" style="font-size:.82rem">Editar</span></button>`).join('') || '<div class="empty">Nenhuma categoria.</div>'}</div>`).join('')}
+    <div class="actions"><button type="button" class="btn ghost" data-act="close">Fechar</button></div>`);
+}
+function formCat(c = null, kind = 'gasto') {
+  const v = c || { name: '', kind, slot: 1 + (S.categories.filter(x => x.kind === kind).length % 8) };
+  openSheet(`<h3>${c ? 'Editar categoria' : 'Nova categoria'}</h3>
+  <form class="f" autocomplete="off">
+    <label class="fl">Nome<input id="cat-name" name="name" required maxlength="30" value="${esc(v.name)}" placeholder="Ex.: Pets, Educação"></label>
+    <div class="fl" style="display:flex;flex-direction:column;gap:6px;font-size:.8rem;font-weight:700;color:var(--muted)">Cor no gráfico
+      <div class="colors" role="radiogroup" aria-label="Cor">${[1, 2, 3, 4, 5, 6, 7, 8, 0].map(n => `<label><input type="radio" name="slot" value="${n}"${v.slot === n ? ' checked' : ''} aria-label="${n ? 'Cor ' + n : 'Cinza'}"><span style="background:var(--s${n})"></span></label>`).join('')}</div>
+    </div>
+    <p class="hint">Use cores diferentes para as categorias que você mais usa: assim o gráfico fica fácil de ler.</p>
+    ${actions(!!c)}
+  </form>`, d => {
+    const obj = { id: c?.id || uid(), name: d.name.trim(), kind: v.kind, slot: +d.slot || 0 };
+    if (c) Object.assign(c, obj); else S.categories.push(obj);
+    commit(c ? 'Categoria atualizada' : 'Categoria criada'); catsSheet();
+  });
+  $('#sheet-panel form').dataset.kind = 'category'; $('#sheet-panel form').dataset.id = c?.id || '';
 }
 
 function settingsSheet() {
@@ -663,6 +865,18 @@ document.addEventListener('click', ev => {
     case 'close': closeSheet(); break;
     case 'settings': settingsSheet(); break;
     case 'profile': profileSheet(); break;
+    case 'cats': catsSheet(); break;
+    case 'new-cat': formCat(null, b.dataset.kind); break;
+    case 'edit-cat': formCat(catById(id)); break;
+    case 'gkind': S.prefs.kind = b.dataset.v; UI.gsel = null; save(); render(); break;
+    case 'gchart': S.prefs.chart = b.dataset.v; save(); render(); break;
+    case 'gmonth': UI.gym = b.dataset.ym; UI.gsel = null; render(); break;
+    case 'gtoday': UI.gym = UI.gend = ymOf(todayStr()); UI.gsel = null; render(); break;
+    case 'gmonth-step': UI.gym = ymAdd(UI.gym, +b.dataset.d); UI.gsel = null; render(); break;
+    case 'gsel': {
+      ev.preventDefault(); // controla a abertura do detalhe pelo estado
+      UI.gsel = UI.gsel === b.dataset.id ? null : b.dataset.id; render(); break;
+    }
     case 'arm-delete': {
       const f = b.closest('form');
       if (twoStep(b, 'Toque de novo para excluir')) {
