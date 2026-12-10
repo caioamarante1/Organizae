@@ -10,6 +10,8 @@ HTML + CSS + JavaScript puro. Sem build, sem dependências. Os dados ficam no `l
 |---|---|
 | `index.html` | Página do app (com as meta tags para instalar no iPhone) |
 | `styles.css` | Visual, com tema claro e escuro automáticos |
+| `parsers.js` | Leitura de extratos (CSV, OFX, Excel): datas e valores no formato brasileiro, reconhecimento de colunas, saldo e duplicatas. Funções puras, testáveis no Node |
+| `exemplos/` | Arquivos de extrato de exemplo para testar a importação |
 | `app.js` | Toda a lógica, dividida em seções (utilidades, estado, motor de lançamentos, views, formulários, eventos) |
 | `manifest.json`, `icon-*.png` | Nome e ícone quando instalado na tela de início |
 | `sw.js` | Service worker: deixa o app funcionando offline |
@@ -55,3 +57,19 @@ Marcar como pago grava em `done` e, se escolher uma conta, movimenta o saldo; de
 - Notificações de vencimento (Web Push funciona em PWA instalado no iOS 16.4+, mas exige um servidor)
 - Sincronizar entre aparelhos (ex.: Supabase ou Firebase no plano grátis)
 - Migrar para Vite + TypeScript quando o código crescer
+
+## Importar extrato
+
+Perfil → **Importar extrato do banco** (ou o botão na aba Contas). Aceita `.csv`, `.txt`, `.ofx` e `.xlsx`.
+O Excel usa a biblioteca SheetJS, carregada do cdnjs só quando necessário.
+
+- **Conta:** cada movimentação vira um lançamento já marcado como feito (`done.nobal = true` quando não mexe no saldo).
+  Saldo: usar o do arquivo (OFX ou coluna "Saldo"), somar as movimentações ou não alterar.
+- **Cartão:** cada compra vai para a fatura escolhida (`event.fatYm`). Pagamentos e estornos são ignorados por padrão.
+- **Duplicatas:** cada lançamento importado guarda `imp` (FITID do OFX ou data+valor+descrição). Reimportar o mesmo arquivo não duplica.
+
+Teste rápido do leitor:
+
+```bash
+node -e "const P=require('./parsers.js'),fs=require('fs');console.log(P.parseFile('x.csv',fs.readFileSync('exemplos/nubank-conta.csv')).txs)"
+```
