@@ -44,16 +44,18 @@ const KEY = 'meucaixa.v1';
 let S = null;
 try { S = JSON.parse(localStorage.getItem(KEY)); } catch (e) { /* storage bloqueado */ }
 if (!S || !Array.isArray(S.accounts)) S = sampleData();
+S.profile ||= { name: '', photo: '', theme: 'auto' };
 
 function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { /* ignora */ } }
-function emptyData() { return { version: 1, example: false, accounts: [], cards: [], debts: [], events: [], done: {} }; }
+// O perfil (nome, foto, tema) é mantido ao limpar os dados.
+function emptyData() { return { version: 1, example: false, profile: S?.profile || { name: '', photo: '', theme: 'auto' }, accounts: [], cards: [], debts: [], events: [], done: {} }; }
 
 function sampleData() {
   const t = todayStr(), cur = ymOf(t);
   const a1 = uid(), a2 = uid(), c1 = uid(), c2 = uid();
   const card1Due = nextDueYm({ closingDay: 3, dueDay: 10 }, t);
   const data = {
-    version: 1, example: true,
+    version: 1, example: true, profile: S?.profile || { name: '', photo: '', theme: 'auto' },
     accounts: [
       { id: a1, name: 'Banco Azul', type: 'Conta corrente', balance: 2340.5, color: COLORS[0] },
       { id: a2, name: 'Banco Roxo', type: 'Conta digital', balance: 860.15, color: COLORS[1] },
@@ -205,7 +207,8 @@ function vResumo() {
   const dividas = sum(S.debts.map(d => debtStatus(d).leftValue));
   const until = addDays(t, 15);
   const next = occRange(cur, ymAdd(cur, 1)).filter(o => !o.done && o.date >= t && o.date <= until);
-  return `
+  const h = new Date().getHours(), hello = h < 12 ? 'Bom dia' : h < 18 ? 'Boa tarde' : 'Boa noite';
+  return `${S.profile.name ? `<p class="hello">${hello}, <b>${esc(S.profile.name.split(' ')[0])}</b></p>` : ''}
   <section class="hero">
     <div class="eyebrow">Saldo em contas</div>
     <div class="big num">${brl(saldo)}</div>
@@ -306,6 +309,38 @@ function render() {
   $('#fab').innerHTML = ICON.plus + label; $('#fab').dataset.act = act;
   if (act === 'new-ev') $('#fab').dataset.date = UI.tab === 'agenda' ? UI.sel : todayStr();
   $('#exbanner').hidden = !S.example;
+  renderAvatar();
+  applyTheme();
+}
+
+/* Perfil: foto no cabeçalho + tema */
+const PERSON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8.5" r="3.8"/><path d="M4.5 20.5c1.2-3.8 4-5.6 7.5-5.6s6.3 1.8 7.5 5.6"/></svg>';
+const initials = n => n.trim().split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0].toUpperCase()).join('');
+function avatarHtml(p = S.profile) {
+  if (p.photo) return `<img src="${p.photo}" alt="">`;
+  const ini = initials(p.name || '');
+  return ini ? `<span class="ini">${esc(ini)}</span>` : PERSON;
+}
+function renderAvatar() { const b = $('#avatar'); b.innerHTML = avatarHtml(); b.setAttribute('aria-label', S.profile.name ? `Perfil de ${S.profile.name}` : 'Abrir perfil'); }
+let themeSetByApp = false;
+function applyTheme() {
+  const t = S.profile.theme, root = document.documentElement;
+  if (t === 'light' || t === 'dark') { root.dataset.theme = t; themeSetByApp = true; }
+  else if (themeSetByApp) { delete root.dataset.theme; themeSetByApp = false; }
+}
+// Reduz a foto para 256px (JPEG) para caber bem no armazenamento do aparelho.
+function shrinkPhoto(file) {
+  return new Promise((ok, fail) => {
+    const img = new Image(), url = URL.createObjectURL(file);
+    img.onload = () => {
+      const size = 256, cv = document.createElement('canvas'); cv.width = cv.height = size;
+      const s = Math.min(img.width, img.height), ctx = cv.getContext('2d');
+      ctx.drawImage(img, (img.width - s) / 2, (img.height - s) / 2, s, s, 0, 0, size, size);
+      URL.revokeObjectURL(url); ok(cv.toDataURL('image/jpeg', 0.85));
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); fail(); };
+    img.src = url;
+  });
 }
 
 /* ───────────── 5. Formulários ───────────── */
@@ -519,6 +554,42 @@ function doDelete(kind, id) {
   commit('Excluído');
 }
 
+function profileSheet() {
+  const p = { ...S.profile };
+  const cur = ymOf(todayStr()), month = occurrencesFor(cur);
+  const paidMonth = month.filter(o => o.done && o.type === 'pagar').length, totalMonth = month.filter(o => o.type === 'pagar').length;
+  openSheet(`<div class="profile-head">
+      <div class="avatar xl" id="pf-avatar">${avatarHtml(p)}</div>
+      <div class="profile-photo-actions">
+        <label class="btn sm" for="pf-file">Trocar foto</label>
+        <input id="pf-file" type="file" accept="image/*" hidden>
+        <button type="button" class="btn ghost sm" id="pf-remove"${p.photo ? '' : ' hidden'}>Remover foto</button>
+      </div>
+    </div>
+    <form class="f" autocomplete="off">
+      <label class="fl">Seu nome<input id="pf-name" name="name" maxlength="40" value="${esc(p.name)}" placeholder="Como quer ser chamado"></label>
+      <div class="fl" style="display:flex;flex-direction:column;gap:5px;font-size:.8rem;font-weight:700;color:var(--muted)">Tema
+        <div class="seg" role="radiogroup" aria-label="Tema">${[['auto', 'Automático'], ['light', 'Claro'], ['dark', 'Escuro']].map(([v, l]) => `<label><input type="radio" name="theme" value="${v}"${p.theme === v ? ' checked' : ''}><span>${l}</span></label>`).join('')}</div>
+      </div>
+      <div class="kv profile-stats">
+        <div>Contas<b class="num">${S.accounts.length}</b></div><div>Cartões<b class="num">${S.cards.length}</b></div>
+        <div>Dívidas<b class="num">${S.debts.length}</b></div><div>Contas pagas no mês<b class="num">${paidMonth} de ${totalMonth}</b></div>
+      </div>
+      <button type="button" class="btn" data-act="settings" style="text-align:left">Dados e backup</button>
+      <div class="actions"><span class="spacer"></span><button type="button" class="btn ghost" data-act="close">Cancelar</button><button class="btn primary">Salvar</button></div>
+    </form>`, d => {
+    S.profile = { name: d.name.trim(), photo: p.photo, theme: d.theme || 'auto' };
+    commit('Perfil salvo');
+  });
+  const refresh = () => { $('#pf-avatar').innerHTML = avatarHtml({ ...p, name: $('#pf-name').value }); $('#pf-remove').hidden = !p.photo; };
+  $('#pf-name').addEventListener('input', refresh);
+  $('#pf-file').addEventListener('change', async ev => {
+    const file = ev.target.files[0]; if (!file) return;
+    try { p.photo = await shrinkPhoto(file); refresh(); } catch (e) { toast('Não consegui abrir essa imagem'); }
+  });
+  $('#pf-remove').addEventListener('click', () => { p.photo = ''; refresh(); });
+}
+
 function settingsSheet() {
   openSheet(`<h3>Dados e backup</h3>
   <p class="muted" style="margin-top:-6px">Seus dados ficam só neste aparelho. Copie o backup de vez em quando e guarde em um lugar seguro (Notas, e-mail, Drive).</p>
@@ -560,6 +631,7 @@ document.addEventListener('click', ev => {
     case 'today': UI.ym = ymOf(todayStr()); UI.sel = todayStr(); render(); break;
     case 'close': closeSheet(); break;
     case 'settings': settingsSheet(); break;
+    case 'profile': profileSheet(); break;
     case 'arm-delete': {
       const f = b.closest('form');
       if (twoStep(b, 'Toque de novo para excluir')) {
@@ -577,7 +649,7 @@ document.addEventListener('click', ev => {
     case 'arm-import': {
       let data; try { data = JSON.parse($('#bk-import').value); } catch (e) { toast('Texto inválido: cole o backup completo'); break; }
       if (!data || !Array.isArray(data.accounts)) { toast('Esse texto não é um backup do Meu Caixa'); break; }
-      if (twoStep(b, 'Toque de novo: substitui tudo')) { S = data; commit('Backup restaurado'); }
+      if (twoStep(b, 'Toque de novo: substitui tudo')) { data.profile ||= S.profile; S = data; commit('Backup restaurado'); }
       break;
     }
     case 'arm-wipe': if (twoStep(b, 'Toque de novo para apagar tudo')) { S = emptyData(); commit('Tudo apagado'); } break;
