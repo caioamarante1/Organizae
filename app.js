@@ -1,0 +1,596 @@
+/* Meu Caixa — controle financeiro pessoal (offline, dados no aparelho).
+ * Organização:
+ *   1. Utilidades (datas, dinheiro, html)
+ *   2. Estado + persistência (localStorage)
+ *   3. Motor de lançamentos (gera ocorrências por mês: eventos, faturas, parcelas de dívidas)
+ *   4. Views (resumo, agenda, contas, cartões, dívidas)
+ *   5. Formulários (painel inferior)
+ *   6. Eventos de UI
+ */
+(() => {
+'use strict';
+
+/* ───────────── 1. Utilidades ───────────── */
+const pad = n => String(n).padStart(2, '0');
+const todayStr = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
+const ymOf = d => d.slice(0, 7);
+const ymAdd = (ym, k) => { let [y, m] = ym.split('-').map(Number); m += k; y += Math.floor((m - 1) / 12); m = ((m - 1) % 12 + 12) % 12 + 1; return `${y}-${pad(m)}`; };
+const ymDiff = (a, b) => { const [ay, am] = a.split('-').map(Number), [by, bm] = b.split('-').map(Number); return (by - ay) * 12 + (bm - am); };
+const daysIn = ym => { const [y, m] = ym.split('-').map(Number); return new Date(y, m, 0).getDate(); };
+const dateIn = (ym, day) => `${ym}-${pad(Math.min(day, daysIn(ym)))}`;
+const toDate = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
+const addDays = (s, n) => { const d = toDate(s); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
+const fmtDate = s => toDate(s).toLocaleDateString('pt-BR', { weekday: 'short', day: '2-digit', month: 'short' }).replace(/\./g, '');
+const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
+const fmtMonth = ym => toDate(ym + '-01').toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' });
+const fmtMonthShort = ym => toDate(ym + '-01').toLocaleDateString('pt-BR', { month: 'short' }).replace(/\./g, '') + '/' + ym.slice(2, 4);
+const brl = n => (Number(n) || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+const parseMoney = v => {
+  let s = String(v ?? '').replace(/[R$\s]/g, '');
+  if (s.includes(',')) s = s.replace(/\./g, '').replace(',', '.');
+  const n = parseFloat(s); return isFinite(n) ? Math.round(n * 100) / 100 : 0;
+};
+const moneyIn = n => n ? String(n.toFixed(2)).replace('.', ',') : '';
+const sum = arr => arr.reduce((a, b) => a + (Number(b) || 0), 0);
+const uid = () => Math.random().toString(36).slice(2, 9);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const $ = sel => document.querySelector(sel);
+
+const COLORS = ['#2a52c4', '#7b3fe4', '#e0712c', '#1c8551', '#c2332f', '#0f8a9a', '#c79a12', '#5b6a67'];
+const ACC_TYPES = ['Conta corrente', 'Poupança', 'Carteira', 'Investimento', 'Conta digital'];
+
+/* ───────────── 2. Estado ───────────── */
+const KEY = 'meucaixa.v1';
+let S = null;
+try { S = JSON.parse(localStorage.getItem(KEY)); } catch (e) { /* storage bloqueado */ }
+if (!S || !Array.isArray(S.accounts)) S = sampleData();
+
+function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { /* ignora */ } }
+function emptyData() { return { version: 1, example: false, accounts: [], cards: [], debts: [], events: [], done: {} }; }
+
+function sampleData() {
+  const t = todayStr(), cur = ymOf(t);
+  const a1 = uid(), a2 = uid(), c1 = uid(), c2 = uid();
+  const card1Due = nextDueYm({ closingDay: 3, dueDay: 10 }, t);
+  const data = {
+    version: 1, example: true,
+    accounts: [
+      { id: a1, name: 'Banco Azul', type: 'Conta corrente', balance: 2340.5, color: COLORS[0] },
+      { id: a2, name: 'Banco Roxo', type: 'Conta digital', balance: 860.15, color: COLORS[1] },
+      { id: uid(), name: 'Carteira', type: 'Carteira', balance: 120, color: COLORS[6] },
+    ],
+    cards: [
+      { id: c1, name: 'Cartão Roxo', limit: 4000, closingDay: 3, dueDay: 10, color: COLORS[1], openingInvoice: 312.6, openingYm: card1Due, accountId: a2 },
+      { id: c2, name: 'Cartão Azul', limit: 2500, closingDay: 25, dueDay: 5, color: COLORS[0], openingInvoice: 0, openingYm: null, accountId: a1 },
+    ],
+    debts: [
+      { id: uid(), name: 'Empréstimo pessoal', creditor: 'Banco Azul', installmentValue: 512.4, installments: 24, paidBefore: 7, firstYm: ymAdd(cur, -7), dueDay: 20, accountId: a1 },
+      { id: uid(), name: 'Devolver para a Ana', creditor: 'Ana', installmentValue: 150, installments: 2, paidBefore: 0, firstYm: cur, dueDay: 28, accountId: null },
+    ],
+    events: [
+      { id: uid(), type: 'receber', title: 'Salário', amount: 4200, date: dateIn(ymAdd(cur, -2), 5), repeat: 'monthly', accountId: a1 },
+      { id: uid(), type: 'pagar', title: 'Aluguel', amount: 1400, date: dateIn(ymAdd(cur, -2), 10), repeat: 'monthly', accountId: a1 },
+      { id: uid(), type: 'pagar', title: 'Internet', amount: 119.9, date: dateIn(ymAdd(cur, -2), 15), repeat: 'monthly', accountId: a2 },
+      { id: uid(), type: 'pagar', title: 'Conta de luz', amount: 210.37, date: addDays(t, 4), repeat: 'none', accountId: a1 },
+      { id: uid(), type: 'receber', title: 'Freela site', amount: 1200, date: addDays(t, 9), repeat: 'none', accountId: a2 },
+      { id: uid(), type: 'lembrete', title: 'Renegociar plano do celular', amount: 0, date: addDays(t, 2), repeat: 'none' },
+      { id: uid(), type: 'pagar', title: 'Notebook', amount: 389.9, date: dateIn(ymAdd(cur, -2), 12), repeat: 'installments', count: 10, cardId: c1 },
+      { id: uid(), type: 'pagar', title: 'Streaming', amount: 39.9, date: dateIn(ymAdd(cur, -1), 8), repeat: 'monthly', cardId: c2 },
+      { id: uid(), type: 'pagar', title: 'Mercado', amount: 486.2, date: addDays(t, -3), repeat: 'none', cardId: c2 },
+    ],
+    done: {},
+  };
+  // No exemplo, tudo que venceu antes de hoje já aparece como pago/recebido.
+  const prev = S; S = data;
+  occRange(ymAdd(cur, -3), cur).filter(o => o.date < t).forEach(o => { data.done[o.key] = { amount: o.amount, accountId: null }; });
+  S = prev;
+  return data;
+}
+
+/* ───────────── 3. Motor de lançamentos ─────────────
+ * Ocorrência = { key, kind:'ev'|'card'|'debt', type:'pagar'|'receber'|'lembrete', title, tag, amount, date, refId, accountId }
+ * Chaves: ev:<id>|<data> · card:<id>|<AAAA-MM> · debt:<id>|<AAAA-MM>
+ * S.done[key] = { amount, accountId } marca como pago/recebido (e registra o movimento no saldo). */
+
+// Mês de vencimento da fatura em que cai a k-ésima parcela de uma compra feita em `date`.
+function faturaYm(card, date, k = 0) {
+  let close = ymOf(date);
+  if (+date.slice(8) >= card.closingDay) close = ymAdd(close, 1);
+  close = ymAdd(close, k);
+  return card.dueDay > card.closingDay ? close : ymAdd(close, 1);
+}
+function nextDueYm(card, date) { return faturaYm(card, date, 0); }
+
+// Itens de uma fatura (compras do cartão que caem no mês `ym`).
+function faturaItems(card, ym) {
+  const items = [];
+  if (card.openingInvoice && card.openingYm === ym) items.push({ title: 'Saldo anterior da fatura', amount: card.openingInvoice });
+  for (const e of S.events) {
+    if (e.cardId !== card.id) continue;
+    if (e.repeat === 'installments') {
+      for (let k = 0; k < (e.count || 1); k++) if (faturaYm(card, e.date, k) === ym) items.push({ title: e.title, tag: `${k + 1}/${e.count}`, amount: e.amount, ev: e });
+    } else if (e.repeat === 'monthly') {
+      const k = ymDiff(faturaYm(card, e.date, 0), ym);
+      if (k >= 0 && (!e.endYm || ym <= faturaYm(card, dateIn(e.endYm, +e.date.slice(8)), 0))) items.push({ title: e.title, tag: 'mensal', amount: e.amount, ev: e, recurring: true });
+    } else if (faturaYm(card, e.date, 0) === ym) items.push({ title: e.title, amount: e.amount, ev: e });
+  }
+  return items;
+}
+
+function occurrencesFor(ym) {
+  const out = [];
+  for (const e of S.events) {
+    if (e.cardId) continue; // compras no cartão entram na fatura
+    let date = null, tag = null;
+    if (e.repeat === 'none' || !e.repeat) { if (ymOf(e.date) === ym) date = e.date; }
+    else {
+      const k = ymDiff(ymOf(e.date), ym);
+      if (k < 0) continue;
+      if (e.repeat === 'installments' && k >= (e.count || 1)) continue;
+      if (e.repeat === 'monthly' && e.endYm && ym > e.endYm) continue;
+      date = dateIn(ym, +e.date.slice(8));
+      if (e.repeat === 'installments') tag = `${k + 1}/${e.count}`;
+    }
+    if (date) out.push({ key: `ev:${e.id}|${date}`, kind: 'ev', type: e.type, title: e.title, tag, amount: e.amount || 0, date, refId: e.id, accountId: e.accountId || null });
+  }
+  for (const c of S.cards) {
+    const amount = Math.round(sum(faturaItems(c, ym).map(i => i.amount)) * 100) / 100;
+    if (amount > 0) out.push({ key: `card:${c.id}|${ym}`, kind: 'card', type: 'pagar', title: `Fatura ${c.name}`, tag: null, amount, date: dateIn(ym, c.dueDay), refId: c.id, accountId: c.accountId || null });
+  }
+  for (const d of S.debts) {
+    const n = ymDiff(d.firstYm, ym) + 1;
+    if (n < 1 || n > d.installments || n <= (d.paidBefore || 0)) continue;
+    out.push({ key: `debt:${d.id}|${ym}`, kind: 'debt', type: 'pagar', title: d.name, tag: `${n}/${d.installments}`, amount: d.installmentValue, date: dateIn(ym, d.dueDay), refId: d.id, accountId: d.accountId || null });
+  }
+  for (const o of out) { const dn = S.done[o.key]; o.done = !!dn; if (dn && o.type !== 'lembrete') o.amount = dn.amount; }
+  return out.sort((a, b) => a.date.localeCompare(b.date) || a.title.localeCompare(b.title));
+}
+function findOcc(key) { const ym = key.split('|')[1].slice(0, 7); return occurrencesFor(ym).find(o => o.key === key); }
+function occRange(fromYm, toYm) { const out = []; for (let ym = fromYm; ym <= toYm; ym = ymAdd(ym, 1)) out.push(...occurrencesFor(ym)); return out; }
+
+function cardUsed(card) {
+  const cur = nextDueYm(card, todayStr());
+  let used = 0;
+  for (let ym = ymAdd(cur, -12); ym <= ymAdd(cur, 48); ym = ymAdd(ym, 1)) {
+    if (S.done[`card:${card.id}|${ym}`]) continue;
+    used += sum(faturaItems(card, ym).filter(i => !i.recurring || ym <= cur).map(i => i.amount));
+  }
+  return Math.round(used * 100) / 100;
+}
+function debtStatus(d) {
+  let paid = d.paidBefore || 0, next = null;
+  for (let n = (d.paidBefore || 0) + 1; n <= d.installments; n++) {
+    const ym = ymAdd(d.firstYm, n - 1);
+    if (S.done[`debt:${d.id}|${ym}`]) paid++; else if (!next) next = { n, date: dateIn(ym, d.dueDay) };
+  }
+  return { paid, left: d.installments - paid, leftValue: (d.installments - paid) * d.installmentValue, next };
+}
+function adjust(accountId, delta) { const a = S.accounts.find(x => x.id === accountId); if (a) a.balance = Math.round((a.balance + delta) * 100) / 100; }
+
+/* ───────────── 4. Views ───────────── */
+const UI = { tab: 'resumo', ym: ymOf(todayStr()), sel: todayStr(), mode: 'mes' };
+const ICON = {
+  check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
+  plus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
+  left: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/></svg>',
+  right: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>',
+};
+const typeLabel = { pagar: 'A pagar', receber: 'A receber', lembrete: 'Lembrete' };
+
+function occItem(o, { showDate = true } = {}) {
+  const late = !o.done && o.date < todayStr();
+  const sign = o.type === 'receber' ? '+' : o.type === 'pagar' ? '−' : '';
+  const src = o.kind === 'card' ? 'Cartão' : o.kind === 'debt' ? 'Dívida' : typeLabel[o.type];
+  return `<div class="occ t-${o.type}${o.done ? ' is-done' : ''}">
+    <button class="chk" data-act="toggle" data-key="${esc(o.key)}" aria-label="${o.done ? 'Desmarcar' : 'Marcar como feito'}: ${esc(o.title)}">${ICON.check}</button>
+    <button class="occ-main" data-act="open-occ" data-key="${esc(o.key)}">
+      <div class="occ-title">${esc(o.title)}${o.tag ? `<span class="tag">${esc(o.tag)}</span>` : ''}</div>
+      <div class="occ-sub">${showDate ? fmtDate(o.date) + ' · ' : ''}${src}${late ? ' · <span class="pill-late">atrasado</span>' : ''}</div>
+    </button>
+    <div class="amt">${o.type === 'lembrete' ? '' : sign + brl(o.amount)}</div>
+  </div>`;
+}
+const listOrEmpty = (arr, msg, opts) => arr.length ? `<div class="list">${arr.map(o => occItem(o, opts)).join('')}</div>` : `<div class="empty">${msg}</div>`;
+
+function vResumo() {
+  const t = todayStr(), cur = ymOf(t);
+  const saldo = sum(S.accounts.map(a => a.balance));
+  const month = occurrencesFor(cur);
+  const overdue = occRange(ymAdd(cur, -3), cur).filter(o => !o.done && o.date < t);
+  const pendMonth = month.filter(o => !o.done);
+  const pendAll = [...overdue.filter(o => ymOf(o.date) < cur), ...pendMonth];
+  const aPagar = sum(pendMonth.filter(o => o.type === 'pagar').map(o => o.amount));
+  const aReceber = sum(pendMonth.filter(o => o.type === 'receber').map(o => o.amount));
+  const previsto = saldo + sum(pendAll.filter(o => o.type === 'receber').map(o => o.amount)) - sum(pendAll.filter(o => o.type === 'pagar').map(o => o.amount));
+  const dividas = sum(S.debts.map(d => debtStatus(d).leftValue));
+  const until = addDays(t, 15);
+  const next = occRange(cur, ymAdd(cur, 1)).filter(o => !o.done && o.date >= t && o.date <= until);
+  return `
+  <section class="hero">
+    <div class="eyebrow">Saldo em contas</div>
+    <div class="big num">${brl(saldo)}</div>
+    <div class="forecast">Previsto para o fim de ${fmtMonth(cur).split(' ')[0]}: <b class="num">${brl(previsto)}</b></div>
+    <div class="hero-row">
+      <div class="stat pay"><div class="eyebrow">A pagar no mês</div><div class="v num">${brl(aPagar)}</div></div>
+      <div class="stat recv"><div class="eyebrow">A receber</div><div class="v num">${brl(aReceber)}</div></div>
+      <div class="stat"><div class="eyebrow">Dívidas</div><div class="v num">${brl(dividas)}</div></div>
+    </div>
+  </section>
+  ${overdue.length ? `<h2 class="h">Atrasados <small>${overdue.length}</small></h2>${listOrEmpty(overdue, '')}` : ''}
+  <h2 class="h">Próximos 15 dias <small>até ${fmtDate(until)}</small></h2>
+  ${listOrEmpty(next, 'Nada vencendo nos próximos 15 dias.')}
+  <h2 class="h">Contas <small><button class="btn ghost sm" data-go="contas">Ver todas</button></small></h2>
+  <div class="list">${S.accounts.map(a => `<div class="card-item"><div class="row"><div class="ci-name"><i class="swatch" style="background:${a.color}"></i><span>${esc(a.name)}</span></div><div class="ci-val num">${brl(a.balance)}</div></div></div>`).join('') || '<div class="empty">Cadastre seu primeiro banco na aba Contas.</div>'}</div>`;
+}
+
+function vAgenda() {
+  const ym = UI.ym, t = todayStr();
+  const occ = occurrencesFor(ym);
+  const byDay = {};
+  occ.forEach(o => (byDay[o.date] ||= []).push(o));
+  const first = toDate(ym + '-01').getDay(), n = daysIn(ym);
+  let cells = '';
+  for (let i = 0; i < first; i++) cells += '<div class="day out"></div>';
+  for (let d = 1; d <= n; d++) {
+    const ds = `${ym}-${pad(d)}`, items = byDay[ds] || [];
+    const types = [...new Set(items.filter(o => !o.done).map(o => o.type))];
+    cells += `<button class="day${ds === t ? ' today' : ''}${ds === UI.sel ? ' sel' : ''}" data-act="sel-day" data-date="${ds}" aria-label="${fmtDate(ds)}, ${items.length} lançamentos">
+      <span class="n">${d}</span><span class="dots">${types.map(ty => `<i class="t-${ty}"></i>`).join('')}</span></button>`;
+  }
+  const ent = sum(occ.filter(o => o.type === 'receber').map(o => o.amount)), sai = sum(occ.filter(o => o.type === 'pagar').map(o => o.amount));
+  let body;
+  if (UI.mode === 'mes') {
+    const sel = ymOf(UI.sel) === ym ? UI.sel : null;
+    body = `<div class="cal"><div class="cal-head">${['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'].map(x => `<div>${x}</div>`).join('')}</div><div class="cal-grid">${cells}</div></div>
+      <div class="month-sum"><div><div class="eyebrow">Entradas</div><div class="v num" style="color:var(--recv)">${brl(ent)}</div></div><div><div class="eyebrow">Saídas</div><div class="v num" style="color:var(--pay)">${brl(sai)}</div></div><div><div class="eyebrow">Resultado</div><div class="v num">${brl(ent - sai)}</div></div></div>
+      ${sel ? `<h2 class="h">${fmtDate(sel)} <small><button class="btn sm" data-act="new-ev" data-date="${sel}">${ICON.plus.replace('<svg', '<svg width="14" height="14"')} Adicionar</button></small></h2>${listOrEmpty(byDay[sel] || [], 'Nada agendado neste dia.', { showDate: false })}` : ''}`;
+  } else {
+    const days = Object.keys(byDay).sort();
+    body = `<div class="month-sum" style="margin-top:0"><div><div class="eyebrow">Entradas</div><div class="v num" style="color:var(--recv)">${brl(ent)}</div></div><div><div class="eyebrow">Saídas</div><div class="v num" style="color:var(--pay)">${brl(sai)}</div></div><div><div class="eyebrow">Resultado</div><div class="v num">${brl(ent - sai)}</div></div></div>` +
+      (days.length ? days.map(d => `<h2 class="h">${fmtDate(d)}</h2>${listOrEmpty(byDay[d], '', { showDate: false })}`).join('') : '<div class="empty" style="margin-top:14px">Nenhum lançamento neste mês.</div>');
+  }
+  return `<div class="month-nav">
+      <button class="icon-btn" data-act="month" data-d="-1" aria-label="Mês anterior">${ICON.left}</button>
+      <div style="text-align:center"><div class="ttl">${cap(fmtMonth(ym))}</div>
+        <div class="seg" role="group" aria-label="Modo de exibição"><button class="${UI.mode === 'mes' ? 'on' : ''}" data-act="mode" data-m="mes">Mês</button><button class="${UI.mode === 'lista' ? 'on' : ''}" data-act="mode" data-m="lista">Lista</button></div></div>
+      <button class="icon-btn" data-act="month" data-d="1" aria-label="Próximo mês">${ICON.right}</button>
+    </div>${body}
+    ${ym !== ymOf(t) ? `<div style="text-align:center;margin-top:14px"><button class="btn sm" data-act="today">Voltar para hoje</button></div>` : ''}`;
+}
+
+function vContas() {
+  return `<h2 class="h" style="margin-top:6px">Contas e bancos <small>sem dados bancários, só o saldo</small></h2>
+  <div class="list">${S.accounts.map(a => `<button class="card-item" data-act="edit-acc" data-id="${a.id}">
+    <div class="row"><div class="ci-name"><i class="swatch" style="background:${a.color}"></i><span>${esc(a.name)}</span></div><div class="ci-val num">${brl(a.balance)}</div></div>
+    <div class="muted" style="font-size:.82rem">${esc(a.type)}</div></button>`).join('') || '<div class="empty">Nenhuma conta ainda. Toque em “Nova conta”.</div>'}</div>
+  ${S.accounts.length ? `<div class="total-line"><span>Total</span><span class="ci-val num">${brl(sum(S.accounts.map(a => a.balance)))}</span></div>` : ''}`;
+}
+
+function vCartoes() {
+  const t = todayStr();
+  return `<h2 class="h" style="margin-top:6px">Cartões de crédito <small>toque para ver as faturas</small></h2>
+  <div class="list">${S.cards.map(c => {
+    const used = cardUsed(c), pct = c.limit ? Math.min(100, used / c.limit * 100) : 0;
+    const due = nextDueYm(c, t), fat = sum(faturaItems(c, due).map(i => i.amount)), paid = !!S.done[`card:${c.id}|${due}`];
+    return `<button class="card-item" data-act="card-detail" data-id="${c.id}" style="--c:${c.color}">
+      <div class="row"><div class="ci-name"><i class="swatch" style="background:${c.color}"></i><span>${esc(c.name)}</span></div><div class="ci-val num">${brl(fat)}</div></div>
+      <div class="muted" style="font-size:.8rem;margin-top:-6px;text-align:right">Fatura vence ${fmtDate(dateIn(due, c.dueDay))}${paid ? ' · paga' : ''}</div>
+      <div class="bar"><i style="width:${pct}%"></i></div>
+      <div class="kv"><div>Limite<b class="num">${brl(c.limit)}</b></div><div>Usado<b class="num">${brl(used)}</b></div><div>Disponível<b class="num">${brl(c.limit - used)}</b></div><div>Fecha / vence<b class="num">dia ${c.closingDay} / ${c.dueDay}</b></div></div>
+    </button>`;
+  }).join('') || '<div class="empty">Nenhum cartão ainda. Toque em “Novo cartão”.</div>'}</div>`;
+}
+
+function vDividas() {
+  const total = sum(S.debts.map(d => debtStatus(d).leftValue));
+  return `<h2 class="h" style="margin-top:6px">Dívidas e empréstimos <small>parcelas entram na agenda</small></h2>
+  <div class="list">${S.debts.map(d => {
+    const st = debtStatus(d), pct = st.paid / d.installments * 100;
+    return `<button class="card-item" data-act="edit-debt" data-id="${d.id}" style="--c:var(--recv)">
+      <div class="row"><div class="ci-name"><span>${esc(d.name)}</span></div><div class="ci-val num">${brl(st.leftValue)}</div></div>
+      ${d.creditor ? `<div class="muted" style="font-size:.82rem;margin-top:-6px">${esc(d.creditor)}</div>` : ''}
+      <div class="bar"><i style="width:${pct}%"></i></div>
+      <div class="kv"><div>Pagas<b class="num">${st.paid} de ${d.installments}</b></div><div>Parcela<b class="num">${brl(d.installmentValue)}</b></div><div>Próxima<b class="num">${st.next ? fmtDate(st.next.date) : 'quitada'}</b></div></div>
+    </button>`;
+  }).join('') || '<div class="empty">Nenhuma dívida cadastrada. Ótimo sinal!</div>'}</div>
+  ${S.debts.length ? `<div class="total-line"><span>Total restante</span><span class="ci-val num">${brl(total)}</span></div>` : ''}`;
+}
+
+const VIEWS = { resumo: vResumo, agenda: vAgenda, contas: vContas, cartoes: vCartoes, dividas: vDividas };
+const FAB = { resumo: ['Lançamento', 'new-ev'], agenda: ['Lançamento', 'new-ev'], contas: ['Nova conta', 'new-acc'], cartoes: ['Novo cartão', 'new-card'], dividas: ['Nova dívida', 'new-debt'] };
+
+function render() {
+  document.querySelectorAll('.nav button').forEach(b => b.classList.toggle('on', b.dataset.go === UI.tab));
+  $('#view').innerHTML = VIEWS[UI.tab]();
+  const [label, act] = FAB[UI.tab];
+  $('#fab').innerHTML = ICON.plus + label; $('#fab').dataset.act = act;
+  if (act === 'new-ev') $('#fab').dataset.date = UI.tab === 'agenda' ? UI.sel : todayStr();
+  $('#exbanner').hidden = !S.example;
+}
+
+/* ───────────── 5. Formulários ───────────── */
+function openSheet(html, onSubmit) {
+  $('#sheet-panel').innerHTML = html;
+  $('#sheet').hidden = false;
+  const f = $('#sheet-panel form');
+  if (f && onSubmit) f.addEventListener('submit', ev => { ev.preventDefault(); onSubmit(Object.fromEntries(new FormData(f)), f); });
+  const firstInput = $('#sheet-panel input:not([type=radio]), #sheet-panel select');
+  if (firstInput && window.matchMedia('(pointer:fine)').matches) firstInput.focus();
+}
+function closeSheet() { $('#sheet').hidden = true; $('#sheet-panel').innerHTML = ''; }
+function commit(msg) { save(); closeSheet(); render(); if (msg) toast(msg); }
+let toastT;
+function toast(msg) { const el = $('#toast'); el.textContent = msg; el.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => el.hidden = true, 1800); }
+
+// Botão de excluir com confirmação em dois toques (o visualizador não aceita confirm()).
+const delBtn = (label = 'Excluir') => `<button type="button" class="btn danger" data-act="arm-delete">${label}</button>`;
+const actions = (editing, extra = '') => `<div class="actions">${editing ? delBtn() : ''}${extra}<span class="spacer"></span><button type="button" class="btn ghost" data-act="close">Cancelar</button><button class="btn primary">Salvar</button></div>`;
+const accOptions = (sel, none = 'Nenhuma') => `<option value="">${none}</option>` + S.accounts.map(a => `<option value="${a.id}"${a.id === sel ? ' selected' : ''}>${esc(a.name)}</option>`).join('');
+const colorPicker = sel => `<div class="colors" role="radiogroup" aria-label="Cor">${COLORS.map((c, i) => `<label><input type="radio" name="color" value="${c}"${(sel || COLORS[0]) === c ? ' checked' : ''} aria-label="Cor ${i + 1}"><span style="background:${c}"></span></label>`).join('')}</div>`;
+
+function formEvent(e = null, date = todayStr()) {
+  const v = e || { type: 'pagar', title: '', amount: 0, date, repeat: 'none', count: 2 };
+  const editing = !!(e && e.id);
+  const src = v.cardId ? `card:${v.cardId}` : v.accountId ? `acc:${v.accountId}` : '';
+  const srcOpts = `<option value="">Não vincular</option>` +
+    (S.accounts.length ? `<optgroup label="Contas">${S.accounts.map(a => `<option value="acc:${a.id}"${src === 'acc:' + a.id ? ' selected' : ''}>${esc(a.name)}</option>`).join('')}</optgroup>` : '') +
+    (S.cards.length ? `<optgroup label="Cartões (vai para a fatura)" data-cards>${S.cards.map(c => `<option value="card:${c.id}"${src === 'card:' + c.id ? ' selected' : ''}>${esc(c.name)}</option>`).join('')}</optgroup>` : '');
+  openSheet(`<h3>${editing ? 'Editar lançamento' : 'Novo lançamento'}</h3>
+  <form class="f" id="f-ev" autocomplete="off">
+    <div class="seg" role="radiogroup" aria-label="Tipo">${['pagar', 'receber', 'lembrete'].map(t => `<label><input type="radio" name="type" value="${t}"${v.type === t ? ' checked' : ''}><span>${{ pagar: 'Pagar', receber: 'Receber', lembrete: 'Lembrete' }[t]}</span></label>`).join('')}</div>
+    <label class="fl">Descrição<input id="ev-title" name="title" required maxlength="80" value="${esc(v.title)}" placeholder="Ex.: Aluguel, Salário, Dentista"></label>
+    <div class="two">
+      <label class="fl" data-money><span data-amount-label>Valor</span><input id="ev-amount" name="amount" inputmode="decimal" placeholder="0,00" value="${moneyIn(v.amount)}"></label>
+      <label class="fl">Data<input id="ev-date" type="date" name="date" required value="${v.date}"></label>
+    </div>
+    <div class="two">
+      <label class="fl">Repetição<select id="ev-repeat" name="repeat"><option value="none">Não repete</option><option value="monthly"${v.repeat === 'monthly' ? ' selected' : ''}>Todo mês</option><option value="installments"${v.repeat === 'installments' ? ' selected' : ''}>Parcelado</option></select></label>
+      <label class="fl" data-count>Nº de parcelas<input id="ev-count" type="number" name="count" min="2" max="120" value="${v.count || 2}"></label>
+      <label class="fl" data-end>Termina em (opcional)<input id="ev-end" type="month" name="endYm" value="${v.endYm || ''}"></label>
+    </div>
+    <label class="fl" data-money><span data-src-label>Pagar com</span><select id="ev-src" name="src">${srcOpts}</select></label>
+    <p class="hint" data-hint></p>
+    <label class="fl">Observação<textarea id="ev-notes" name="notes" maxlength="300">${esc(v.notes || '')}</textarea></label>
+    ${actions(editing)}
+  </form>`, d => {
+    const isRem = d.type === 'lembrete';
+    const [kind, ref] = (d.src || '').split(':');
+    const obj = {
+      id: editing ? e.id : uid(), type: d.type, title: d.title.trim(), amount: isRem ? 0 : parseMoney(d.amount), date: d.date,
+      repeat: d.repeat, count: d.repeat === 'installments' ? Math.max(2, +d.count || 2) : undefined,
+      endYm: d.repeat === 'monthly' && d.endYm ? d.endYm : undefined,
+      accountId: !isRem && kind === 'acc' ? ref : null, cardId: d.type === 'pagar' && kind === 'card' ? ref : null, notes: d.notes?.trim() || undefined,
+    };
+    if (!isRem && !obj.amount) { toast('Informe um valor'); return; }
+    if (editing) S.events[S.events.findIndex(x => x.id === e.id)] = obj; else S.events.push(obj);
+    commit(editing ? 'Lançamento atualizado' : 'Lançamento salvo');
+  });
+  const f = $('#f-ev');
+  const sync = () => {
+    const type = f.type.value, rep = f.repeat.value, src = f.src.value;
+    f.querySelectorAll('[data-money]').forEach(el => el.hidden = type === 'lembrete');
+    f.querySelector('[data-count]').hidden = rep !== 'installments';
+    f.querySelector('[data-end]').hidden = rep !== 'monthly';
+    f.querySelector('[data-amount-label]').textContent = rep === 'installments' ? 'Valor da parcela' : 'Valor';
+    f.querySelector('[data-src-label]').textContent = type === 'receber' ? 'Receber em' : 'Pagar com';
+    const cards = f.querySelector('[data-cards]'); if (cards) { cards.hidden = type !== 'pagar'; cards.disabled = type !== 'pagar'; if (type !== 'pagar' && src.startsWith('card:')) f.src.value = ''; }
+    const hints = [];
+    if (f.src.value.startsWith('card:')) hints.push('Compras no cartão não aparecem sozinhas na agenda: entram na fatura, de acordo com o dia de fechamento.');
+    if (editing && e.repeat !== 'none') hints.push('Alterações valem para toda a série.');
+    f.querySelector('[data-hint]').textContent = hints.join(' ');
+    f.querySelector('[data-hint]').hidden = !hints.length;
+  };
+  f.addEventListener('change', sync); sync();
+  f.dataset.kind = 'event'; f.dataset.id = editing ? e.id : '';
+}
+
+function formAccount(a = null) {
+  const v = a || { name: '', type: 'Conta corrente', balance: 0, color: COLORS[S.accounts.length % COLORS.length] };
+  openSheet(`<h3>${a ? 'Editar conta' : 'Nova conta'}</h3>
+  <form class="f" autocomplete="off">
+    <label class="fl">Nome do banco ou conta<input id="acc-name" name="name" required maxlength="40" value="${esc(v.name)}" placeholder="Ex.: Nubank, Caixa, Carteira"></label>
+    <div class="two">
+      <label class="fl">Tipo<select id="acc-type" name="type">${ACC_TYPES.map(t => `<option${t === v.type ? ' selected' : ''}>${t}</option>`).join('')}</select></label>
+      <label class="fl">Saldo atual<input id="acc-balance" name="balance" inputmode="decimal" placeholder="0,00" value="${moneyIn(v.balance)}"></label>
+    </div>
+    <p class="hint">Use “-” para saldo negativo (cheque especial). Nenhum dado bancário é pedido.</p>
+    ${colorPicker(v.color)}
+    ${actions(!!a)}
+  </form>`, d => {
+    const obj = { id: a?.id || uid(), name: d.name.trim(), type: d.type, balance: parseMoney(d.balance), color: d.color };
+    if (a) Object.assign(a, obj); else S.accounts.push(obj);
+    commit(a ? 'Conta atualizada' : 'Conta criada');
+  });
+  $('#sheet-panel form').dataset.kind = 'account'; $('#sheet-panel form').dataset.id = a?.id || '';
+}
+
+function formCard(c = null) {
+  const v = c || { name: '', limit: 0, closingDay: 1, dueDay: 10, color: COLORS[(S.cards.length + 2) % COLORS.length], openingInvoice: 0, accountId: null };
+  openSheet(`<h3>${c ? 'Editar cartão' : 'Novo cartão'}</h3>
+  <form class="f" autocomplete="off">
+    <label class="fl">Nome do cartão<input id="card-name" name="name" required maxlength="40" value="${esc(v.name)}" placeholder="Ex.: Cartão Inter"></label>
+    <div class="two">
+      <label class="fl">Limite<input id="card-limit" name="limit" inputmode="decimal" placeholder="0,00" value="${moneyIn(v.limit)}"></label>
+      <label class="fl">Fatura já lançada<input id="card-open" name="openingInvoice" inputmode="decimal" placeholder="0,00" value="${moneyIn(v.openingInvoice)}"></label>
+    </div>
+    <div class="two">
+      <label class="fl">Dia de fechamento<input id="card-close" type="number" name="closingDay" min="1" max="31" required value="${v.closingDay}"></label>
+      <label class="fl">Dia de vencimento<input id="card-due" type="number" name="dueDay" min="1" max="31" required value="${v.dueDay}"></label>
+    </div>
+    <p class="hint">“Fatura já lançada” é o valor que já está na próxima fatura hoje. Daqui pra frente, lance compras escolhendo este cartão em “Pagar com”.</p>
+    <label class="fl">Pagar a fatura com<select id="card-acc" name="accountId">${accOptions(v.accountId, 'Escolher na hora')}</select></label>
+    ${colorPicker(v.color)}
+    ${actions(!!c)}
+  </form>`, d => {
+    const obj = { id: c?.id || uid(), name: d.name.trim(), limit: parseMoney(d.limit), closingDay: +d.closingDay, dueDay: +d.dueDay, color: d.color, accountId: d.accountId || null, openingInvoice: parseMoney(d.openingInvoice) };
+    const changedOpening = !c || obj.openingInvoice !== c.openingInvoice || obj.closingDay !== c.closingDay || obj.dueDay !== c.dueDay;
+    obj.openingYm = changedOpening ? (obj.openingInvoice ? nextDueYm(obj, todayStr()) : null) : c.openingYm;
+    if (c) Object.assign(c, obj); else S.cards.push(obj);
+    commit(c ? 'Cartão atualizado' : 'Cartão criado');
+  });
+  $('#sheet-panel form').dataset.kind = 'card'; $('#sheet-panel form').dataset.id = c?.id || '';
+}
+
+function cardDetail(c) {
+  const due = nextDueYm(c, todayStr()), used = cardUsed(c);
+  const months = []; for (let k = -1; k <= 4; k++) months.push(ymAdd(due, k));
+  openSheet(`<h3>${esc(c.name)}</h3>
+    <div class="kv" style="margin-bottom:12px"><div>Limite<b class="num">${brl(c.limit)}</b></div><div>Usado<b class="num">${brl(used)}</b></div><div>Disponível<b class="num">${brl(c.limit - used)}</b></div></div>
+    <div class="list">${months.map(ym => {
+      const items = faturaItems(c, ym), tot = sum(items.map(i => i.amount)), paid = S.done[`card:${c.id}|${ym}`];
+      return `<div class="fat"><div class="row"><b>${cap(fmtMonthShort(ym))} · vence dia ${Math.min(c.dueDay, daysIn(ym))}</b>
+        <span>${tot ? `<span class="status ${paid ? 'paid' : 'open'}">${paid ? 'paga' : ym < due ? 'fechada' : ym === due ? 'atual' : 'futura'}</span> ` : ''}<b class="num">${brl(paid ? paid.amount : tot)}</b></span></div>
+        ${items.length ? `<ul>${items.map(i => `<li><span>${esc(i.title)}${i.tag ? ` <span class="tag t-pagar">${esc(i.tag)}</span>` : ''}</span><span class="num">${brl(i.amount)}</span></li>`).join('')}</ul>` : '<span class="muted" style="font-size:.84rem">Sem compras</span>'}</div>`;
+    }).join('')}</div>
+    <div class="actions"><button type="button" class="btn" data-act="edit-card" data-id="${c.id}">Editar cartão</button><span class="spacer"></span><button type="button" class="btn primary" data-act="new-purchase" data-id="${c.id}">Nova compra</button></div>`);
+}
+
+function formDebt(d = null) {
+  const cur = ymOf(todayStr());
+  const v = d || { name: '', creditor: '', installmentValue: 0, installments: 1, paidBefore: 0, firstYm: cur, dueDay: 10, accountId: null };
+  openSheet(`<h3>${d ? 'Editar dívida' : 'Nova dívida'}</h3>
+  <form class="f" autocomplete="off">
+    <label class="fl">Descrição<input id="debt-name" name="name" required maxlength="60" value="${esc(v.name)}" placeholder="Ex.: Empréstimo, Financiamento do carro"></label>
+    <label class="fl">Credor (opcional)<input id="debt-cred" name="creditor" maxlength="60" value="${esc(v.creditor)}" placeholder="Banco, loja ou pessoa"></label>
+    <div class="two">
+      <label class="fl">Valor da parcela<input id="debt-val" name="installmentValue" inputmode="decimal" required placeholder="0,00" value="${moneyIn(v.installmentValue)}"></label>
+      <label class="fl">Total de parcelas<input id="debt-n" type="number" name="installments" min="1" max="480" required value="${v.installments}"></label>
+    </div>
+    <div class="two">
+      <label class="fl">Mês da 1ª parcela<input id="debt-first" type="month" name="firstYm" required value="${v.firstYm}"></label>
+      <label class="fl">Dia de vencimento<input id="debt-day" type="number" name="dueDay" min="1" max="31" required value="${v.dueDay}"></label>
+    </div>
+    <div class="two">
+      <label class="fl">Já pagas antes do app<input id="debt-paid" type="number" name="paidBefore" min="0" value="${v.paidBefore}"></label>
+      <label class="fl">Pagar com<select id="debt-acc" name="accountId">${accOptions(v.accountId, 'Escolher na hora')}</select></label>
+    </div>
+    <p class="hint">Cada parcela restante aparece na agenda. Marque como paga e ela sai do saldo da conta escolhida.</p>
+    ${actions(!!d)}
+  </form>`, f => {
+    const obj = { id: d?.id || uid(), name: f.name.trim(), creditor: f.creditor.trim(), installmentValue: parseMoney(f.installmentValue), installments: Math.max(1, +f.installments), paidBefore: Math.max(0, Math.min(+f.paidBefore || 0, +f.installments)), firstYm: f.firstYm, dueDay: +f.dueDay, accountId: f.accountId || null };
+    if (!obj.installmentValue) { toast('Informe o valor da parcela'); return; }
+    if (d) Object.assign(d, obj); else S.debts.push(obj);
+    commit(d ? 'Dívida atualizada' : 'Dívida criada');
+  });
+  $('#sheet-panel form').dataset.kind = 'debt'; $('#sheet-panel form').dataset.id = d?.id || '';
+}
+
+// Confirmar pagamento/recebimento: valor real + conta que movimenta.
+function settle(o) {
+  const verb = o.type === 'receber' ? 'recebimento' : 'pagamento';
+  openSheet(`<h3>Confirmar ${verb}</h3>
+  <p class="muted" style="margin:-6px 0 14px">${esc(o.title)}${o.tag ? ` (${esc(o.tag)})` : ''} · ${fmtDate(o.date)}</p>
+  <form class="f" autocomplete="off">
+    <label class="fl">Valor ${o.type === 'receber' ? 'recebido' : 'pago'}<input id="st-amount" name="amount" inputmode="decimal" required value="${moneyIn(o.amount)}"></label>
+    <label class="fl">${o.type === 'receber' ? 'Entrou em' : 'Saiu de'}<select id="st-acc" name="accountId">${accOptions(o.accountId, 'Não alterar saldo')}</select></label>
+    <div class="actions"><span class="spacer"></span><button type="button" class="btn ghost" data-act="close">Cancelar</button><button class="btn primary">Confirmar</button></div>
+  </form>`, d => {
+    const amount = parseMoney(d.amount);
+    S.done[o.key] = { amount, accountId: d.accountId || null };
+    if (d.accountId) adjust(d.accountId, o.type === 'receber' ? amount : -amount);
+    commit(o.type === 'receber' ? 'Recebido ✓' : 'Pago ✓');
+  });
+}
+
+function toggle(key) {
+  const o = findOcc(key); if (!o) return;
+  const dn = S.done[key];
+  if (dn) {
+    if (dn.accountId) adjust(dn.accountId, o.type === 'receber' ? -dn.amount : dn.amount);
+    delete S.done[key]; save(); render(); toast(dn.accountId ? 'Desmarcado e saldo revertido' : 'Desmarcado'); return;
+  }
+  if (o.type === 'lembrete') { S.done[key] = { amount: 0 }; save(); render(); toast('Feito ✓'); return; }
+  settle(o);
+}
+
+function openOcc(key) {
+  const o = findOcc(key); if (!o) return;
+  if (o.kind === 'card') cardDetail(S.cards.find(c => c.id === o.refId));
+  else if (o.kind === 'debt') formDebt(S.debts.find(d => d.id === o.refId));
+  else formEvent(S.events.find(e => e.id === o.refId));
+}
+
+function doDelete(kind, id) {
+  const clearDone = prefix => Object.keys(S.done).forEach(k => { if (k.startsWith(prefix)) delete S.done[k]; });
+  if (kind === 'event') { S.events = S.events.filter(e => e.id !== id); clearDone(`ev:${id}|`); }
+  if (kind === 'account') { S.accounts = S.accounts.filter(a => a.id !== id); [...S.events, ...S.cards, ...S.debts].forEach(x => { if (x.accountId === id) x.accountId = null; }); Object.values(S.done).forEach(dn => { if (dn.accountId === id) dn.accountId = null; }); }
+  if (kind === 'card') { S.cards = S.cards.filter(c => c.id !== id); S.events = S.events.filter(e => e.cardId !== id); clearDone(`card:${id}|`); }
+  if (kind === 'debt') { S.debts = S.debts.filter(d => d.id !== id); clearDone(`debt:${id}|`); }
+  commit('Excluído');
+}
+
+function settingsSheet() {
+  openSheet(`<h3>Dados e backup</h3>
+  <p class="muted" style="margin-top:-6px">Seus dados ficam só neste aparelho. Copie o backup de vez em quando e guarde em um lugar seguro (Notas, e-mail, Drive).</p>
+  <div class="f">
+    <label class="fl">Backup (JSON)<textarea id="bk-text" readonly style="min-height:110px;font-family:ui-monospace,monospace;font-size:12px">${esc(JSON.stringify(S))}</textarea></label>
+    <div class="actions" style="justify-content:flex-start"><button type="button" class="btn primary" data-act="copy-backup">Copiar backup</button></div>
+    <label class="fl">Restaurar backup<textarea id="bk-import" placeholder="Cole aqui o texto do backup" style="min-height:80px;font-family:ui-monospace,monospace;font-size:12px"></textarea></label>
+    <div class="actions" style="justify-content:flex-start"><button type="button" class="btn" data-act="arm-import">Restaurar</button></div>
+    <hr style="border:0;border-top:1px solid var(--line);width:100%">
+    <div class="actions" style="justify-content:flex-start"><button type="button" class="btn danger" data-act="arm-wipe">Apagar tudo e começar do zero</button><button type="button" class="btn ghost" data-act="load-sample">Carregar exemplo</button></div>
+  </div>`);
+}
+
+/* ───────────── 6. Eventos de UI ───────────── */
+const armed = new WeakSet();
+function twoStep(btn, label) { if (armed.has(btn)) return true; armed.add(btn); btn.classList.add('arm'); btn.textContent = label; setTimeout(() => { armed.delete(btn); btn.classList.remove('arm'); }, 4000); return false; }
+
+document.addEventListener('click', ev => {
+  const go = ev.target.closest('[data-go]');
+  if (go) { UI.tab = go.dataset.go; render(); window.scrollTo(0, 0); return; }
+  if (ev.target.id === 'sheet') { closeSheet(); return; }
+  const b = ev.target.closest('[data-act]'); if (!b) return;
+  const { act, id, key, date } = b.dataset;
+  switch (act) {
+    case 'toggle': toggle(key); break;
+    case 'open-occ': openOcc(key); break;
+    case 'new-ev': formEvent(null, date || todayStr()); break;
+    case 'new-acc': formAccount(); break;
+    case 'new-card': formCard(); break;
+    case 'new-debt': formDebt(); break;
+    case 'edit-acc': formAccount(S.accounts.find(a => a.id === id)); break;
+    case 'edit-card': formCard(S.cards.find(c => c.id === id)); break;
+    case 'edit-debt': formDebt(S.debts.find(d => d.id === id)); break;
+    case 'card-detail': cardDetail(S.cards.find(c => c.id === id)); break;
+    case 'new-purchase': formEvent({ type: 'pagar', title: '', amount: 0, date: todayStr(), repeat: 'none', count: 2, cardId: id }); $('#sheet-panel h3').textContent = 'Nova compra'; break;
+    case 'sel-day': UI.sel = date; render(); break;
+    case 'month': UI.ym = ymAdd(UI.ym, +b.dataset.d); UI.sel = ymOf(todayStr()) === UI.ym ? todayStr() : UI.ym + '-01'; render(); break;
+    case 'mode': UI.mode = b.dataset.m; render(); break;
+    case 'today': UI.ym = ymOf(todayStr()); UI.sel = todayStr(); render(); break;
+    case 'close': closeSheet(); break;
+    case 'settings': settingsSheet(); break;
+    case 'arm-delete': {
+      const f = b.closest('form');
+      if (twoStep(b, 'Toque de novo para excluir')) {
+        if (!f.dataset.id) { closeSheet(); break; }
+        doDelete(f.dataset.kind, f.dataset.id);
+      }
+      break;
+    }
+    case 'copy-backup': {
+      const ta = $('#bk-text'); const txt = ta.value;
+      const fallback = () => { ta.focus(); ta.select(); toast('Texto selecionado: copie manualmente'); };
+      try { navigator.clipboard.writeText(txt).then(() => toast('Backup copiado'), fallback); } catch (e) { fallback(); }
+      break;
+    }
+    case 'arm-import': {
+      let data; try { data = JSON.parse($('#bk-import').value); } catch (e) { toast('Texto inválido: cole o backup completo'); break; }
+      if (!data || !Array.isArray(data.accounts)) { toast('Esse texto não é um backup do Meu Caixa'); break; }
+      if (twoStep(b, 'Toque de novo: substitui tudo')) { S = data; commit('Backup restaurado'); }
+      break;
+    }
+    case 'arm-wipe': if (twoStep(b, 'Toque de novo para apagar tudo')) { S = emptyData(); commit('Tudo apagado'); } break;
+    case 'load-sample': S = sampleData(); commit('Exemplo carregado'); break;
+    case 'clear-example': S = emptyData(); save(); render(); toast('Pronto! Comece cadastrando suas contas'); UI.tab = 'contas'; render(); break;
+  }
+});
+document.addEventListener('keydown', ev => { if (ev.key === 'Escape' && !$('#sheet').hidden) closeSheet(); });
+
+render();
+
+// PWA offline: registra o service worker só quando hospedado (GitHub Pages, Netlify...).
+if ('serviceWorker' in navigator && location.protocol === 'https:' && !/claude|anthropic/.test(location.hostname)) {
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+}
+})();
