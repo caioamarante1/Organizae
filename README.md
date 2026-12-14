@@ -73,3 +73,13 @@ Teste rápido do leitor:
 ```bash
 node -e "const P=require('./parsers.js'),fs=require('fs');console.log(P.parseFile('x.csv',fs.readFileSync('exemplos/nubank-conta.csv')).txs)"
 ```
+
+## Tela de entrada e bloqueio
+
+- **Primeiro acesso:** boas-vindas com nome e foto, convite para ativar a biometria e escolha entre começar do zero ou com exemplo (`S.onboarded`).
+- **Ao abrir:** tela com logo, foto e saudação. Com o bloqueio ativo, pede Face ID/Touch ID (iPhone) ou digital/rosto (Android) via **WebAuthn**
+  (`navigator.credentials` com autenticador da plataforma e `userVerification: 'required'`). Se a biometria falhar, o sistema oferece a senha do celular.
+- **PIN do app (opcional):** alternativa quando a biometria não está disponível; guardado como SHA-256 com sal.
+- **Rebloqueio:** ao voltar do segundo plano depois do tempo escolhido (imediato, 1, 5 ou 15 min).
+- Só funciona em HTTPS no endereço do app (GitHub Pages serve). Dentro de iframes, como a prévia do chat, o navegador bloqueia a biometria.
+- É uma trava de privacidade: os dados ficam no `localStorage` sem criptografia.

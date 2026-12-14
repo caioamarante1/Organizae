@@ -69,17 +69,20 @@ if (!S || !Array.isArray(S.accounts)) S = sampleData();
 S.profile ||= { name: '', photo: '', theme: 'auto' };
 S.categories ||= defaultCategories();
 S.prefs ||= { chart: 'pie', kind: 'gasto' };
+S.security ||= { enabled: false, credId: '', pinHash: '', pinSalt: '', lockAfter: 60 };
+// Quem já usava o app antes da tela de boas-vindas não precisa passar por ela.
+if (S.onboarded === undefined && (S.profile.name || (!S.example && S.accounts.length))) S.onboarded = true;
 
 function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { /* ignora */ } }
 // O perfil (nome, foto, tema) é mantido ao limpar os dados.
-function emptyData() { return { version: 1, example: false, profile: S?.profile || { name: '', photo: '', theme: 'auto' }, categories: S?.categories || defaultCategories(), prefs: S?.prefs || { chart: 'pie', kind: 'gasto' }, accounts: [], cards: [], debts: [], events: [], done: {} }; }
+function emptyData() { return { version: 1, example: false, security: S?.security, onboarded: S?.onboarded, profile: S?.profile || { name: '', photo: '', theme: 'auto' }, categories: S?.categories || defaultCategories(), prefs: S?.prefs || { chart: 'pie', kind: 'gasto' }, accounts: [], cards: [], debts: [], events: [], done: {} }; }
 
 function sampleData() {
   const t = todayStr(), cur = ymOf(t);
   const a1 = uid(), a2 = uid(), c1 = uid(), c2 = uid();
   const card1Due = nextDueYm({ closingDay: 3, dueDay: 10 }, t);
   const data = {
-    version: 1, example: true, profile: S?.profile || { name: '', photo: '', theme: 'auto' }, categories: S?.categories || defaultCategories(), prefs: S?.prefs || { chart: 'pie', kind: 'gasto' },
+    version: 1, example: true, security: S?.security, onboarded: S?.onboarded, profile: S?.profile || { name: '', photo: '', theme: 'auto' }, categories: S?.categories || defaultCategories(), prefs: S?.prefs || { chart: 'pie', kind: 'gasto' },
     accounts: [
       { id: a1, name: 'Banco Azul', type: 'Conta corrente', balance: 2340.5, color: COLORS[0] },
       { id: a2, name: 'Banco Roxo', type: 'Conta digital', balance: 860.15, color: COLORS[1] },
@@ -914,6 +917,7 @@ function profileSheet() {
         <div>Contas<b class="num">${S.accounts.length}</b></div><div>Cartões<b class="num">${S.cards.length}</b></div>
         <div>Dívidas<b class="num">${S.debts.length}</b></div><div>Contas pagas no mês<b class="num">${paidMonth} de ${totalMonth}</b></div>
       </div>
+      <button type="button" class="btn" data-act="security" style="text-align:left">Segurança e bloqueio <small class="muted">${S.security.enabled ? 'ativado' : 'desativado'}</small></button>
       <button type="button" class="btn" data-act="import" style="text-align:left">Importar extrato do banco <small class="muted">CSV, OFX, Excel</small></button>
       <button type="button" class="btn" data-act="cats" style="text-align:left">Categorias</button>
       <button type="button" class="btn" data-act="settings" style="text-align:left">Dados e backup</button>
@@ -1233,7 +1237,7 @@ document.addEventListener('click', ev => {
     case 'arm-import': {
       let data; try { data = JSON.parse($('#bk-import').value); } catch (e) { toast('Texto inválido: cole o backup completo'); break; }
       if (!data || !Array.isArray(data.accounts)) { toast('Esse texto não é um backup do Organizaê'); break; }
-      if (twoStep(b, 'Toque de novo: substitui tudo')) { data.profile ||= S.profile; S = data; commit('Backup restaurado'); }
+      if (twoStep(b, 'Toque de novo: substitui tudo')) { data.profile ||= S.profile; data.security = S.security; data.onboarded = true; S = data; commit('Backup restaurado'); }
       break;
     }
     case 'arm-wipe': if (twoStep(b, 'Toque de novo para apagar tudo')) { S = emptyData(); commit('Tudo apagado'); } break;
@@ -1243,7 +1247,229 @@ document.addEventListener('click', ev => {
 });
 document.addEventListener('keydown', ev => { if (ev.key === 'Escape' && !$('#sheet').hidden) closeSheet(); });
 
-render();
+/* ───────────── Tela de entrada, boas-vindas e bloqueio por biometria ─────────────
+ * Biometria via WebAuthn (o padrão das "chaves de acesso"): no iPhone abre o Face ID/Touch ID,
+ * no Android a digital ou o rosto; se falhar, o próprio sistema oferece a senha do celular.
+ * Funciona só em HTTPS no endereço do app (ex.: GitHub Pages). Não criptografa os dados:
+ * é uma trava de privacidade para quem pegar o celular desbloqueado. */
+const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const BIO = isIOS ? 'Face ID' : 'biometria';
+const BIO_O = isIOS ? 'o Face ID' : 'a biometria'; // com artigo, para as frases
+const ICON_BIO = isIOS
+  ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"/><path d="M9 9.5v1M15 9.5v1M12 9.5v3.5h-1M9.5 15.5c1.4 1.2 3.6 1.2 5 0"/></svg>'
+  : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 18.5A9 9 0 0 1 5 13a7 7 0 0 1 12.5-4.3M19 12.5c0 2.5-.4 4.6-1.2 6.5"/><path d="M8.6 20.5A11 11 0 0 1 8 13a4 4 0 0 1 8 0c0 1.2-.1 2.4-.3 3.5M12 13c0 3-.5 5.7-1.5 8M14.6 19.8c.3-.9.5-1.9.6-2.9"/></svg>';
+const b64u = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const unb64u = str => Uint8Array.from(atob(str.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((str.length + 3) % 4)), c => c.charCodeAt(0));
+
+async function bioAvailable() {
+  try { return !!(window.PublicKeyCredential && window.isSecureContext && await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable()); }
+  catch (e) { return false; }
+}
+async function bioEnroll() {
+  const name = S.profile.name || 'Organizaê';
+  const cred = await navigator.credentials.create({ publicKey: {
+    challenge: crypto.getRandomValues(new Uint8Array(32)), rp: { name: 'Organizaê' },
+    user: { id: crypto.getRandomValues(new Uint8Array(16)), name, displayName: name },
+    pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }],
+    authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required', residentKey: 'preferred' },
+    timeout: 60000, attestation: 'none' } });
+  return b64u(cred.rawId);
+}
+async function bioVerify() {
+  const a = await navigator.credentials.get({ publicKey: {
+    challenge: crypto.getRandomValues(new Uint8Array(32)), userVerification: 'required', timeout: 60000,
+    allowCredentials: [{ type: 'public-key', id: unb64u(S.security.credId), transports: ['internal', 'hybrid'] }] } });
+  // byte 32 do authenticatorData traz as flags; 0x04 = a pessoa foi verificada (biometria ou senha do celular)
+  return !!(a && (new Uint8Array(a.response.authenticatorData)[32] & 0x04));
+}
+async function hashPin(pin, salt) { return b64u(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(salt + ':' + pin))); }
+
+let booted = false, hiddenAt = 0, pinFails = 0, pinWaitUntil = 0;
+const lockEl = () => $('#lock');
+const brandSvg = () => $('.top .brand-mark')?.innerHTML || '';
+function greeting() { const h = new Date().getHours(); return h < 5 ? 'Boa noite' : h < 12 ? 'Bom dia' : h < 18 ? 'Boa tarde' : 'Boa noite'; }
+
+function lockScreen(mode, extra = '') {
+  const first = (S.profile.name || '').split(' ')[0];
+  lockEl().innerHTML = `<div class="lock-in ${mode}">
+    <div class="lock-brand"><span class="brand-mark">${brandSvg()}</span><span>Organiza<span class="brand-e">ê</span></span></div>
+    <div class="lock-user">
+      <div class="avatar xxl">${avatarHtml()}</div>
+      <div class="lock-hello">${greeting()}${first ? `, <b>${esc(first)}</b>` : ''}</div>
+      <div class="lock-sub">${mode === 'lock' ? 'Seu Organizaê está protegido' : 'Suas finanças, organizadas'}</div>
+    </div>
+    <div class="lock-actions">
+      ${mode === 'lock' ? `
+        <button class="btn primary lg" data-act="unlock">${ICON_BIO}<span>Desbloquear com ${BIO}</span></button>
+        ${S.security.pinHash ? '<button class="btn ghost" data-act="unlock-pin">Usar o PIN do app</button>' : ''}
+        <p class="lock-msg" id="lock-msg" role="status"></p>
+        <button class="linkish" data-act="lock-help">Não consegue entrar?</button>`
+      : '<button class="btn primary lg" data-act="enter"><span>Entrar</span></button>'}
+      ${extra}
+    </div></div>`;
+  lockEl().hidden = false; lockEl().classList.remove('out');
+  document.body.classList.add('locked');
+}
+function unlockDone() {
+  const el = lockEl();
+  el.classList.add('out');
+  document.body.classList.remove('locked');
+  setTimeout(() => { el.hidden = true; el.innerHTML = ''; el.classList.remove('out'); }, window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 260);
+  if (!booted) { booted = true; render(); }
+}
+const lockMsg = t => { const m = $('#lock-msg'); if (m) m.textContent = t; };
+
+async function tryUnlock(auto) {
+  if (!S.security.credId || !(await bioAvailable())) {
+    if (S.security.pinHash) { pinScreen(); return; }
+    // biometria cadastrada em outro aparelho (backup restaurado) ou indisponível: sem como verificar aqui
+    if (!auto) lockMsg('A biometria não está disponível neste navegador. Use o app instalado pelo seu endereço (HTTPS).');
+    return;
+  }
+  try { if (await bioVerify()) unlockDone(); else lockMsg('Não foi possível confirmar. Tente de novo.'); }
+  catch (e) { if (!auto) lockMsg(e.name === 'NotAllowedError' ? 'Desbloqueio cancelado. Toque para tentar de novo.' : 'Não foi possível usar a biometria agora. Tente de novo' + (S.security.pinHash ? ' ou use o PIN.' : '.')); }
+}
+
+function pinScreen() {
+  lockScreen('lock', `<form class="pin-form" id="pin-form" autocomplete="off">
+      <label class="fl" for="pin-in">PIN do app</label>
+      <input id="pin-in" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="6" placeholder="••••" autocomplete="off">
+      <button class="btn primary">Entrar com PIN</button></form>`);
+  $('#lock .lock-actions [data-act="unlock-pin"]')?.remove();
+  const f = $('#pin-form'); $('#pin-in').focus();
+  f.addEventListener('submit', async ev => {
+    ev.preventDefault();
+    if (Date.now() < pinWaitUntil) { lockMsg(`Muitas tentativas. Aguarde ${Math.ceil((pinWaitUntil - Date.now()) / 1000)} s.`); return; }
+    if (await hashPin($('#pin-in').value, S.security.pinSalt) === S.security.pinHash) { pinFails = 0; unlockDone(); return; }
+    pinFails++; $('#pin-in').value = '';
+    if (pinFails >= 5) { pinWaitUntil = Date.now() + 30000; pinFails = 0; lockMsg('PIN incorreto 5 vezes. Aguarde 30 segundos.'); }
+    else lockMsg('PIN incorreto.');
+  });
+}
+
+function lockHelp() {
+  lockScreen('lock', `<div class="lock-help">
+    <p>O desbloqueio usa ${BIO_O} ou a senha do celular${S.security.pinHash ? ', ou o PIN do app' : ''}.</p>
+    <p>Se você trocou de celular ou restaurou um backup, a biometria antiga não vale aqui. Nesse caso, apague os dados deste aparelho e restaure o seu backup depois.</p>
+    <button class="btn danger" data-act="lock-wipe">Apagar dados deste aparelho</button></div>`);
+}
+
+/* Boas-vindas (primeiro acesso): nome e foto → proteger com biometria → começar */
+const OB = { photo: '' };
+async function onboarding(step = 1) {
+  const brand = `<div class="lock-brand"><span class="brand-mark">${brandSvg()}</span><span>Organiza<span class="brand-e">ê</span></span></div>`;
+  const dots = `<div class="ob-dots" aria-label="Etapa ${step} de 3">${[1, 2, 3].map(n => `<i class="${n === step ? 'on' : ''}"></i>`).join('')}</div>`;
+  let body = '';
+  if (step === 1) body = `
+    <h1 class="ob-title">Boas-vindas ao Organizaê</h1>
+    <p class="ob-sub">Contas, cartões, dívidas e uma agenda de pagamentos, tudo guardado no seu celular.</p>
+    <label class="ob-photo" for="ob-file"><span class="avatar xxl" id="ob-avatar">${avatarHtml({ ...S.profile, photo: OB.photo })}</span><span class="ob-photo-l">${OB.photo ? 'Trocar foto' : 'Adicionar foto'}</span></label>
+    <input id="ob-file" type="file" accept="image/*" hidden>
+    <form id="ob-form" class="f ob-form" autocomplete="off"><label class="fl">Como quer ser chamado?<input id="ob-name" name="name" maxlength="40" value="${esc(S.profile.name)}" placeholder="Seu nome"></label>
+    <button class="btn primary lg">Continuar</button></form>`;
+  if (step === 2) {
+    const ok = await bioAvailable();
+    body = `<div class="ob-icon">${ICON_BIO}</div>
+      <h1 class="ob-title">Proteger com ${BIO}?</h1>
+      <p class="ob-sub">${ok ? `Toda vez que abrir o app, ele pede ${BIO_O}. Se não reconhecer, o celular oferece a senha de desbloqueio.` : 'Este navegador não oferece biometria para apps da web. No app instalado pelo seu endereço (HTTPS) ela funciona, e você pode ativar depois em Perfil → Segurança.'}</p>
+      ${ok ? `<button class="btn primary lg" data-act="ob-bio">${ICON_BIO}<span>Ativar ${BIO}</span></button>` : ''}
+      <button class="btn ${ok ? 'ghost' : 'primary lg'}" data-act="ob-step" data-step="3">${ok ? 'Agora não' : 'Continuar'}</button>
+      <p class="lock-msg" id="lock-msg" role="status"></p>`;
+  }
+  if (step === 3) body = `
+    <h1 class="ob-title">Como quer começar?</h1>
+    <p class="ob-sub">Você pode explorar com dados de exemplo e limpar quando quiser.</p>
+    <button class="btn primary lg" data-act="ob-finish" data-mode="empty"><span>Começar do zero</span></button>
+    <button class="btn" data-act="ob-finish" data-mode="sample">Ver com dados de exemplo</button>`;
+  lockEl().innerHTML = `<div class="lock-in ob">${brand}<div class="ob-body">${body}</div>${dots}</div>`;
+  lockEl().hidden = false; document.body.classList.add('locked');
+  if (step === 1) {
+    $('#ob-file').addEventListener('change', async ev => { const f = ev.target.files[0]; if (!f) return; try { OB.photo = await shrinkPhoto(f); $('#ob-avatar').innerHTML = avatarHtml({ ...S.profile, name: $('#ob-name').value, photo: OB.photo }); $('.ob-photo-l').textContent = 'Trocar foto'; } catch (e) { toast('Não consegui abrir essa imagem'); } });
+    $('#ob-name').addEventListener('input', ev => { if (!OB.photo) $('#ob-avatar').innerHTML = avatarHtml({ name: ev.target.value, photo: '' }); });
+    $('#ob-form').addEventListener('submit', ev => { ev.preventDefault(); S.profile.name = $('#ob-name').value.trim(); if (OB.photo) S.profile.photo = OB.photo; save(); onboarding(2); });
+  }
+}
+
+async function enableBio(fromOnboarding) {
+  try {
+    S.security.credId = await bioEnroll(); S.security.enabled = true; save();
+    toast(isIOS ? 'Face ID ativado' : 'Biometria ativada');
+    if (fromOnboarding) onboarding(3); else securitySheet();
+  } catch (e) {
+    const msg = e.name === 'NotAllowedError' ? 'Ativação cancelada.' : `Não foi possível ativar aqui. Use o app instalado pelo seu endereço (HTTPS).`;
+    if (fromOnboarding) lockMsg(msg); else toast(msg);
+  }
+}
+
+async function securitySheet() {
+  const ok = await bioAvailable(), sec = S.security;
+  openSheet(`<h3>Segurança e bloqueio</h3>
+    <div class="sec-row"><span class="sec-ic">${ICON_BIO}</span><span class="sec-t"><b>Bloquear com ${BIO}</b><small>${ok ? (sec.enabled ? 'Ativado neste aparelho' : 'Pede ' + BIO_O + ' (ou a senha do celular) ao abrir') : 'Indisponível neste navegador. Funciona no app instalado (HTTPS).'}</small></span>
+      ${sec.enabled ? '<button class="btn sm" data-act="sec-off">Desativar</button>' : `<button class="btn sm primary" data-act="sec-on"${ok ? '' : ' disabled'}>Ativar</button>`}</div>
+    <form class="f" autocomplete="off" style="margin-top:14px">
+      <label class="fl">Bloquear de novo quando sair do app por<select id="sec-after">${[[0, 'Imediatamente'], [60, '1 minuto'], [300, '5 minutos'], [900, '15 minutos']].map(([v, l]) => `<option value="${v}"${sec.lockAfter === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
+      <div class="sec-row"><span class="sec-t"><b>PIN do app</b><small>${sec.pinHash ? 'Definido. Serve de alternativa se a biometria não estiver disponível.' : 'Opcional: alternativa para quando a biometria não estiver disponível.'}</small></span>
+        <button type="button" class="btn sm" data-act="sec-pin">${sec.pinHash ? 'Alterar' : 'Definir'}</button>${sec.pinHash ? '<button type="button" class="btn sm ghost" data-act="sec-pin-off">Remover</button>' : ''}</div>
+      <div id="sec-pin-box" hidden>
+        <div class="two"><label class="fl">Novo PIN (4 a 6 números)<input id="sec-pin1" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="6"></label>
+        <label class="fl">Repita o PIN<input id="sec-pin2" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="6"></label></div>
+        <button type="button" class="btn primary sm" data-act="sec-pin-save">Salvar PIN</button>
+      </div>
+      <p class="hint">O bloqueio impede que outra pessoa abra o app no seu celular. Os dados continuam guardados só neste aparelho; mantenha um backup em dia.</p>
+      <div class="actions"><button type="button" class="btn ghost" data-act="close">Fechar</button><button type="button" class="btn" data-act="sec-test"${sec.enabled ? '' : ' hidden'}>Testar bloqueio</button></div>
+    </form>`);
+  $('#sec-after').addEventListener('change', e => { S.security.lockAfter = +e.target.value; save(); toast('Preferência salva'); });
+}
+
+document.addEventListener('click', async ev => {
+  if (ev.target.closest('.lock-in.splash') && !booted) { unlockDone(); return; } // toque pula a tela de entrada
+  const b = ev.target.closest('[data-act]'); if (!b) return;
+  switch (b.dataset.act) {
+    case 'unlock': lockMsg(''); tryUnlock(false); break;
+    case 'unlock-pin': pinScreen(); break;
+    case 'lock-help': lockHelp(); break;
+    case 'lock-wipe': if (twoStep(b, 'Toque de novo: apaga tudo deste aparelho')) { try { localStorage.removeItem(KEY); } catch (e) {} location.reload(); } break;
+    case 'enter': unlockDone(); break;
+    case 'ob-step': onboarding(+b.dataset.step); break;
+    case 'ob-bio': enableBio(true); break;
+    case 'ob-finish': {
+      const prof = S.profile, sec = S.security;
+      S = b.dataset.mode === 'sample' ? sampleData() : emptyData();
+      S.profile = prof; S.security = sec; S.onboarded = true; S.categories ||= defaultCategories(); S.prefs ||= { chart: 'pie', kind: 'gasto' };
+      save(); if (b.dataset.mode === 'empty') UI.tab = 'contas';
+      unlockDone(); if (b.dataset.mode === 'empty') toast('Comece cadastrando seus bancos');
+      break;
+    }
+    case 'security': securitySheet(); break;
+    case 'sec-on': enableBio(false); break;
+    case 'sec-off': S.security.enabled = false; S.security.credId = ''; save(); toast('Bloqueio desativado'); securitySheet(); break;
+    case 'sec-test': closeSheet(); lockScreen('lock'); tryUnlock(false); break;
+    case 'sec-pin': $('#sec-pin-box').hidden = false; $('#sec-pin1').focus(); break;
+    case 'sec-pin-off': S.security.pinHash = ''; S.security.pinSalt = ''; save(); toast('PIN removido'); securitySheet(); break;
+    case 'sec-pin-save': {
+      const p1 = $('#sec-pin1').value, p2 = $('#sec-pin2').value;
+      if (!/^\d{4,6}$/.test(p1)) { toast('Use de 4 a 6 números'); break; }
+      if (p1 !== p2) { toast('Os PINs não são iguais'); break; }
+      S.security.pinSalt = uid() + uid(); S.security.pinHash = await hashPin(p1, S.security.pinSalt); save(); toast('PIN salvo'); securitySheet(); break;
+    }
+  }
+});
+
+// Bloqueia de novo quando o app volta do segundo plano depois do tempo escolhido.
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { hiddenAt = Date.now(); return; }
+  if (S.security.enabled && booted && lockEl().hidden && Date.now() - hiddenAt >= S.security.lockAfter * 1000) { closeSheet(); lockScreen('lock'); tryUnlock(true); }
+});
+
+function boot() {
+  applyTheme();
+  if (!S.onboarded) { onboarding(1); return; }
+  if (S.security.enabled) { lockScreen('lock'); tryUnlock(true); return; }
+  // sem bloqueio: tela de entrada rápida (toque em qualquer lugar para pular)
+  lockScreen('splash');
+  setTimeout(() => { if (!booted) unlockDone(); }, 1400);
+}
+boot();
 
 // PWA offline: registra o service worker só quando hospedado (GitHub Pages, Netlify...).
 if ('serviceWorker' in navigator && location.protocol === 'https:' && !/claude|anthropic/.test(location.hostname)) {

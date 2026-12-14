@@ -327,3 +327,52 @@ form.f { display: flex; flex-direction: column; gap: 12px; }
 .imp-t em { font-style: normal; color: var(--remind); font-weight: 700; }
 .imp-v { font-weight: 750; font-size: .88rem; white-space: nowrap; }
 .btn small { font-weight: 600; margin-left: 6px; }
+
+/* Tela de entrada, boas-vindas e bloqueio */
+body.locked { overflow: hidden; }
+.lock { position: fixed; inset: 0; z-index: 25; background: radial-gradient(120% 55% at 50% 115%, var(--accent-soft), var(--bg) 70%) var(--bg); display: flex; justify-content: center; overflow-y: auto;
+  padding: calc(env(safe-area-inset-top, 0px) + 28px) max(20px, env(safe-area-inset-right, 0px)) calc(env(safe-area-inset-bottom, 0px) + 28px) max(20px, env(safe-area-inset-left, 0px));
+  transition: opacity .25s ease, transform .25s ease; }
+.lock.out { opacity: 0; transform: scale(1.02); }
+.lock-in { position: relative; z-index: 1; width: 100%; max-width: 380px; min-height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: space-between; gap: 28px; text-align: center; }
+.lock-brand { display: flex; align-items: center; gap: 10px; font-family: var(--font-display); font-weight: 700; font-size: 1.4rem; letter-spacing: -.02em; }
+.lock-brand .brand-mark { width: 34px; height: 34px; }
+.lock-user { display: flex; flex-direction: column; align-items: center; gap: 10px; }
+.avatar.xxl { width: 116px; height: 116px; border-width: 4px; outline-width: 1px; box-shadow: 0 10px 30px rgba(24, 34, 47, .14); }
+.avatar.xxl .ini { font-family: var(--font-display); font-size: 2.6rem; }
+.lock-hello { font-family: var(--font-display); font-size: 1.7rem; font-weight: 600; letter-spacing: -.02em; margin-top: 8px; text-wrap: balance; }
+.lock-hello b { font-weight: 700; }
+.lock-sub { color: var(--muted); }
+.lock-actions { width: 100%; display: flex; flex-direction: column; align-items: stretch; gap: 10px; }
+.btn.lg { padding: 15px 18px; font-size: 1rem; border-radius: 14px; display: flex; align-items: center; justify-content: center; gap: 10px; }
+.btn.lg svg { width: 22px; height: 22px; }
+.btn:disabled { opacity: .5; cursor: not-allowed; }
+.lock-msg { min-height: 1.3em; margin: 0; color: var(--pay); font-size: .88rem; }
+.linkish { background: none; border: 0; color: var(--muted); text-decoration: underline; font-size: .85rem; padding: 6px; }
+.lock-help { display: flex; flex-direction: column; gap: 10px; text-align: left; font-size: .9rem; color: var(--muted); background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 14px; }
+.lock-help p { margin: 0; }
+.pin-form { display: flex; flex-direction: column; gap: 8px; text-align: left; }
+.pin-form input { border: 1px solid var(--line); background: var(--surface); border-radius: 12px; padding: 13px; font-size: 22px; letter-spacing: .5em; text-align: center; color: var(--ink); }
+.lock-in.splash .lock-user { animation: rise .5s ease-out both; }
+@keyframes rise { from { opacity: 0; transform: translateY(10px); } }
+@media (prefers-reduced-motion: reduce) { .lock, .lock-in.splash .lock-user { transition: none; animation: none; } }
+/* boas-vindas */
+.lock-in.ob { justify-content: flex-start; }
+.ob-body { width: 100%; flex: 1; display: flex; flex-direction: column; align-items: center; gap: 14px; justify-content: center; }
+.ob-title { font-family: var(--font-display); font-size: 1.7rem; letter-spacing: -.02em; margin: 0; text-wrap: balance; }
+.ob-sub { color: var(--muted); margin: 0 0 8px; max-width: 34ch; }
+.ob-photo { display: flex; flex-direction: column; align-items: center; gap: 8px; cursor: pointer; }
+.ob-photo-l { color: var(--accent); font-weight: 700; font-size: .9rem; }
+.ob-form { width: 100%; text-align: left; margin-top: 8px; }
+.ob-icon { width: 84px; height: 84px; border-radius: 26px; background: var(--accent-soft); color: var(--accent); display: grid; place-items: center; }
+.ob-icon svg { width: 44px; height: 44px; }
+.ob-body > .btn { width: 100%; }
+.ob-dots { display: flex; gap: 6px; }
+.ob-dots i { width: 7px; height: 7px; border-radius: 50%; background: var(--line); }
+.ob-dots i.on { background: var(--accent); width: 20px; border-radius: 4px; }
+/* segurança */
+.sec-row { display: flex; align-items: center; gap: 12px; border: 1px solid var(--line); border-radius: 12px; padding: 12px; flex-wrap: wrap; }
+.sec-ic { width: 38px; height: 38px; border-radius: 11px; background: var(--accent-soft); color: var(--accent); display: grid; place-items: center; flex: none; }
+.sec-ic svg { width: 22px; height: 22px; }
+.sec-t { flex: 1; min-width: 160px; display: flex; flex-direction: column; gap: 2px; }
+.sec-t small { color: var(--muted); font-size: .8rem; font-weight: 500; }
