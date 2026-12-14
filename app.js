@@ -24,6 +24,7 @@ const fmtDate = s => toDate(s).toLocaleDateString('pt-BR', { weekday: 'short', d
 const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
 const fmtMonth = ym => toDate(ym + '-01').toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' });
 const fmtMonthShort = ym => toDate(ym + '-01').toLocaleDateString('pt-BR', { month: 'short' }).replace(/\./g, '') + '/' + ym.slice(2, 4);
+const nz = (cls, v) => Math.abs(Number(v) || 0) >= 0.005 ? cls : '';  // cor só quando há valor
 const brl = n => (Number(n) || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 const parseMoney = v => {
   let s = String(v ?? '').replace(/[R$\s]/g, '');
@@ -287,8 +288,8 @@ function vResumo() {
     <div class="big num">${brl(saldo)}</div>
     <div class="forecast">Previsto para o fim de ${fmtMonth(cur).split(' ')[0]}: <b class="num">${brl(previsto)}</b></div>
     <div class="hero-row">
-      <div class="stat pay"><div class="eyebrow">A pagar no mês</div><div class="v num">${brl(aPagar)}</div></div>
-      <div class="stat recv"><div class="eyebrow">A receber</div><div class="v num">${brl(aReceber)}</div></div>
+      <div class="stat ${nz('pay', aPagar)}"><div class="eyebrow">A pagar no mês</div><div class="v num">${brl(aPagar)}</div></div>
+      <div class="stat ${nz('recv', aReceber)}"><div class="eyebrow">A receber</div><div class="v num">${brl(aReceber)}</div></div>
       <div class="stat"><div class="eyebrow">Dívidas</div><div class="v num">${brl(dividas)}</div></div>
     </div>
   </section>
@@ -341,11 +342,11 @@ function vAgenda() {
   if (UI.mode === 'mes') {
     const sel = ymOf(UI.sel) === ym ? UI.sel : null;
     body = `<div class="cal"><div class="cal-head">${['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'].map(x => `<div>${x}</div>`).join('')}</div><div class="cal-grid">${cells}</div></div>
-      <div class="month-sum"><div><div class="eyebrow">Entradas</div><div class="v num" style="color:var(--recv)">${brl(ent)}</div></div><div><div class="eyebrow">Saídas</div><div class="v num" style="color:var(--pay)">${brl(sai)}</div></div><div><div class="eyebrow">Resultado</div><div class="v num">${brl(ent - sai)}</div></div></div>
+      <div class="month-sum"><div><div class="eyebrow">Entradas</div><div class="v num ${nz('in', ent)}">${brl(ent)}</div></div><div><div class="eyebrow">Saídas</div><div class="v num ${nz('out', sai)}">${brl(sai)}</div></div><div><div class="eyebrow">Resultado</div><div class="v num">${brl(ent - sai)}</div></div></div>
       ${sel ? `<h2 class="h">${fmtDate(sel)} <small><button class="btn sm" data-act="new-ev" data-date="${sel}">${ICON.plus.replace('<svg', '<svg width="14" height="14"')} Adicionar</button></small></h2>${listOrEmpty(byDay[sel] || [], 'Nada agendado neste dia.', { showDate: false })}` : ''}`;
   } else {
     const days = Object.keys(byDay).sort();
-    body = `<div class="month-sum" style="margin-top:0"><div><div class="eyebrow">Entradas</div><div class="v num" style="color:var(--recv)">${brl(ent)}</div></div><div><div class="eyebrow">Saídas</div><div class="v num" style="color:var(--pay)">${brl(sai)}</div></div><div><div class="eyebrow">Resultado</div><div class="v num">${brl(ent - sai)}</div></div></div>` +
+    body = `<div class="month-sum" style="margin-top:0"><div><div class="eyebrow">Entradas</div><div class="v num ${nz('in', ent)}">${brl(ent)}</div></div><div><div class="eyebrow">Saídas</div><div class="v num ${nz('out', sai)}">${brl(sai)}</div></div><div><div class="eyebrow">Resultado</div><div class="v num">${brl(ent - sai)}</div></div></div>` +
       (days.length ? days.map(d => `<h2 class="h">${fmtDate(d)}</h2>${listOrEmpty(byDay[d], '', { showDate: false })}`).join('') : '<div class="empty" style="margin-top:14px">Nenhum lançamento neste mês.</div>');
   }
   return `${overdueAlert()}<div class="month-nav">
@@ -515,9 +516,27 @@ function addMenu() {
     <div class="actions"><button type="button" class="btn ghost" data-act="close">Fechar</button></div>`);
 }
 
+/* Transições: trocar de aba desliza o conteúdo na direção da aba nova e entra em cascata;
+ * trocar de mês desliza para o lado. Re-renderizações comuns (marcar um pagamento, por exemplo) não animam. */
+const TABS = ['resumo', 'agenda', 'contas', 'cartoes', 'dividas', 'graficos'];
+let lastView = null;
+const reduceMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+function viewMotion() {
+  const cur = { tab: UI.tab, m: UI.tab === 'graficos' ? UI.gym : UI.ym };
+  let cls = '';
+  if (lastView && !reduceMotion()) {
+    if (cur.tab !== lastView.tab) cls = TABS.indexOf(cur.tab) > TABS.indexOf(lastView.tab) ? 'go-next' : 'go-prev';
+    else if (cur.m !== lastView.m && (cur.tab === 'agenda' || cur.tab === 'graficos')) cls = cur.m > lastView.m ? 'mo-next' : 'mo-prev';
+  }
+  lastView = cur;
+  return cls;
+}
 function render() {
   document.querySelectorAll('.nav button').forEach(b => b.classList.toggle('on', b.dataset.go === UI.tab));
-  $('#view').innerHTML = VIEWS[UI.tab]();
+  const motion = viewMotion(), view = $('#view');
+  view.className = '';
+  view.innerHTML = VIEWS[UI.tab]();
+  if (motion) { void view.offsetWidth; view.className = motion; clearTimeout(view._mt); view._mt = setTimeout(() => { view.className = ''; }, 700); }
   $('#fab').innerHTML = ICON.plus + 'Adicionar'; $('#fab').dataset.act = 'add-menu';
   $('#exbanner').hidden = !S.example;
   renderAvatar();
@@ -557,13 +576,21 @@ function shrinkPhoto(file) {
 /* ───────────── 5. Formulários ───────────── */
 function openSheet(html, onSubmit) {
   $('#sheet-panel').innerHTML = html;
-  $('#sheet').hidden = false;
+  clearTimeout(sheetT); $('#sheet').classList.remove('closing'); $('#sheet').hidden = false;
   const f = $('#sheet-panel form');
   if (f && onSubmit) f.addEventListener('submit', ev => { ev.preventDefault(); onSubmit(Object.fromEntries(new FormData(f)), f); });
   const firstInput = $('#sheet-panel input:not([type=radio]), #sheet-panel select');
   if (firstInput && window.matchMedia('(pointer:fine)').matches) firstInput.focus();
 }
-function closeSheet() { $('#sheet').hidden = true; $('#sheet-panel').innerHTML = ''; }
+// Fechar: o painel desce suavemente; se outro painel abrir logo em seguida, ele cancela o fechamento.
+let sheetT;
+function closeSheet() {
+  const sh = $('#sheet'); if (sh.hidden) return;
+  clearTimeout(sheetT);
+  const finish = () => { sh.hidden = true; sh.classList.remove('closing'); $('#sheet-panel').innerHTML = ''; };
+  if (reduceMotion()) { finish(); return; }
+  sh.classList.add('closing'); sheetT = setTimeout(finish, 180);
+}
 function commit(msg) {
   save(); closeSheet(); render(); if (msg) toast(msg);
   // Marcou algo pelo aviso de atrasados: volta para a lista se ainda houver itens.
@@ -839,7 +866,7 @@ function accountSheet(a) {
     <h2 class="h">Extrato</h2>
     ${byMonth.length ? byMonth.map(g => {
       const inn = sum(g.items.filter(x => x.amount > 0).map(x => x.amount)), outt = sum(g.items.filter(x => x.amount < 0).map(x => -x.amount));
-      return `<div class="ext-month"><div class="ext-mh"><b>${cap(fmtMonth(g.ym))}</b><span class="num"><span class="in">+${brl(inn)}</span> · <span class="out">−${brl(outt)}</span></span></div>
+      return `<div class="ext-month"><div class="ext-mh"><b>${cap(fmtMonth(g.ym))}</b><span class="num"><span class="${nz('in', inn)}">+${brl(inn)}</span> · <span class="${nz('out', outt)}">−${brl(outt)}</span></span></div>
         <ul class="ext">${g.items.map(m => `<li class="${m.xfer ? 'x' : ''}"><span class="ext-d num">${m.date.slice(8)}</span><span class="ext-t"><b>${esc(m.title)}</b><small>${esc(m.sub)}</small></span><span class="ext-v num ${m.amount >= 0 ? 'in' : 'out'}">${m.amount >= 0 ? '+' : '−'}${brl(Math.abs(m.amount))}</span></li>`).join('')}</ul></div>`;
     }).join('') : `<div class="empty">Nenhuma movimentação ainda.<br>Ao marcar um pagamento ou recebimento como feito escolhendo esta conta, ou ao fazer uma transferência, ele aparece aqui.</div>`}
     <div class="actions"><button type="button" class="btn ghost" data-act="close">Fechar</button></div>`);
@@ -898,8 +925,6 @@ function doDelete(kind, id) {
 
 function profileSheet() {
   const p = { ...S.profile };
-  const cur = ymOf(todayStr()), month = occurrencesFor(cur);
-  const paidMonth = month.filter(o => o.done && o.type === 'pagar').length, totalMonth = month.filter(o => o.type === 'pagar').length;
   openSheet(`<div class="profile-head">
       <div class="avatar xl" id="pf-avatar">${avatarHtml(p)}</div>
       <div class="profile-photo-actions">
@@ -912,10 +937,6 @@ function profileSheet() {
       <label class="fl">Seu nome<input id="pf-name" name="name" maxlength="40" value="${esc(p.name)}" placeholder="Como quer ser chamado"></label>
       <div class="fl" style="display:flex;flex-direction:column;gap:5px;font-size:.8rem;font-weight:700;color:var(--muted)">Tema
         <div class="seg" role="radiogroup" aria-label="Tema">${[['auto', 'Automático'], ['light', 'Claro'], ['dark', 'Escuro']].map(([v, l]) => `<label><input type="radio" name="theme" value="${v}"${p.theme === v ? ' checked' : ''}><span>${l}</span></label>`).join('')}</div>
-      </div>
-      <div class="kv profile-stats">
-        <div>Contas<b class="num">${S.accounts.length}</b></div><div>Cartões<b class="num">${S.cards.length}</b></div>
-        <div>Dívidas<b class="num">${S.debts.length}</b></div><div>Contas pagas no mês<b class="num">${paidMonth} de ${totalMonth}</b></div>
       </div>
       <button type="button" class="btn" data-act="security" style="text-align:left">Segurança e bloqueio <small class="muted">${S.security.enabled ? 'ativado' : 'desativado'}</small></button>
       <button type="button" class="btn" data-act="import" style="text-align:left">Importar extrato do banco <small class="muted">CSV, OFX, Excel</small></button>
@@ -1089,7 +1110,7 @@ function importRender() {
           </div></div>`}
     </div>
     <div class="imp-sum"><b>${sel.length}</b> de ${it.length} selecionadas${dups ? ` · ${dups} já importada${dups > 1 ? 's' : ''}` : ''}
-      ${isCard ? ` · total <b class="num">${brl(Math.abs(signed))}</b>` : ` · <span class="in num">+${brl(inn)}</span> · <span class="out num">−${brl(out)}</span>`}
+      ${isCard ? ` · total <b class="num">${brl(Math.abs(signed))}</b>` : ` · <span class="num ${nz('in', inn)}">+${brl(inn)}</span> · <span class="num ${nz('out', out)}">−${brl(out)}</span>`}
       ${it.some(x => !x.dup) ? `<button type="button" class="btn ghost sm" data-act="imp-all">${sel.length === it.filter(x => !x.dup).length ? 'Desmarcar todas' : 'Marcar todas'}</button>` : ''}</div>
     ${it.length && it.every(x => x.dup) ? '<div class="empty" style="margin-bottom:8px">Tudo neste arquivo já foi importado para este destino.</div>' : ''}
     ${it.length ? `<div class="imp-list">${rows}</div>${it.length > 250 ? `<p class="sub">Mostrando 250 de ${it.length}; todas as marcadas serão importadas.</p>` : ''}` : `<div class="empty">Nenhuma movimentação encontrada. ${IMP.kind === 'table' ? 'Confira as colunas acima.' : ''}</div>`}

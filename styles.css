@@ -174,8 +174,15 @@ h2.h small { font-family: var(--font-body); font-weight: 600; color: var(--muted
 .sheet-panel { background: var(--surface); width: 100%; max-width: 560px; max-height: 92%; overflow-y: auto; border-radius: 22px 22px 0 0;
   padding: 18px max(18px, env(safe-area-inset-right, 0px)) calc(18px + env(safe-area-inset-bottom, 0px)) max(18px, env(safe-area-inset-left, 0px));
   animation: up .2s ease-out; }
-@keyframes up { from { transform: translateY(24px); opacity: .6; } }
-@media (prefers-reduced-motion: reduce) { .sheet-panel { animation: none; } }
+@keyframes up { from { transform: translateY(40px); opacity: .5; } }
+@keyframes fadein { from { opacity: 0; } }
+@keyframes down { to { transform: translateY(40px); opacity: 0; } }
+@keyframes fadeout { to { opacity: 0; } }
+.sheet { animation: fadein .2s ease-out; }
+.sheet.closing { pointer-events: none; animation: fadeout .18s ease-in forwards; }
+.sheet.closing .sheet-panel { animation: down .18s ease-in forwards; }
+.sheet-panel { animation-duration: .28s; animation-timing-function: cubic-bezier(.2, .8, .2, 1); }
+@media (prefers-reduced-motion: reduce) { .sheet-panel, .sheet { animation: none; } }
 .sheet-panel h3 { font-family: var(--font-display); margin: 0 0 14px; font-size: 1.25rem; }
 form.f { display: flex; flex-direction: column; gap: 12px; }
 .f label.fl { display: flex; flex-direction: column; gap: 5px; font-size: .8rem; font-weight: 700; color: var(--muted); }
@@ -376,3 +383,37 @@ body.locked { overflow: hidden; }
 .sec-ic svg { width: 22px; height: 22px; }
 .sec-t { flex: 1; min-width: 160px; display: flex; flex-direction: column; gap: 2px; }
 .sec-t small { color: var(--muted); font-size: .8rem; font-weight: 500; }
+
+/* Fluidez: troca de abas, de meses, toques e avisos */
+@keyframes slide-in-r { from { opacity: 0; transform: translateX(28px); } }
+@keyframes slide-in-l { from { opacity: 0; transform: translateX(-28px); } }
+@keyframes rise-in { from { opacity: 0; transform: translateY(14px); } }
+#view.go-next { animation: slide-in-r .32s cubic-bezier(.2, .8, .2, 1) both; }
+#view.go-prev { animation: slide-in-l .32s cubic-bezier(.2, .8, .2, 1) both; }
+#view.mo-next { animation: slide-in-r .26s cubic-bezier(.2, .8, .2, 1) both; }
+#view.mo-prev { animation: slide-in-l .26s cubic-bezier(.2, .8, .2, 1) both; }
+#view.go-next > *, #view.go-prev > * { animation: rise-in .42s cubic-bezier(.2, .8, .2, 1) both; }
+#view.go-next > :nth-child(2), #view.go-prev > :nth-child(2) { animation-delay: .04s; }
+#view.go-next > :nth-child(3), #view.go-prev > :nth-child(3) { animation-delay: .08s; }
+#view.go-next > :nth-child(4), #view.go-prev > :nth-child(4) { animation-delay: .12s; }
+#view.go-next > :nth-child(5), #view.go-prev > :nth-child(5) { animation-delay: .16s; }
+#view.go-next > :nth-child(n+6), #view.go-prev > :nth-child(n+6) { animation-delay: .2s; }
+.btn, .icon-btn, .card-item, .occ-main, .chk, .day, .add-tile, .fab, .nav button, .alert, .avatar, .cat-row summary, .linkish {
+  transition: transform .12s ease, background-color .18s ease, border-color .18s ease, color .18s ease, box-shadow .18s ease, opacity .18s ease; }
+.btn:active, .icon-btn:active, .card-item:active, .day:active, .add-tile:active, .alert:active, .avatar:active { transform: scale(.97); }
+.fab:active { transform: scale(.94); }
+.chk:active { transform: scale(.85); }
+.nav button:active svg { transform: scale(.85); }
+.nav button svg { transition: transform .2s cubic-bezier(.2, .8, .2, 1); }
+.nav button.on svg { transform: translateY(-2px); }
+.occ { transition: opacity .25s ease, background-color .25s ease; }
+.toast { animation: toast-in .22s cubic-bezier(.2, .8, .2, 1); }
+@keyframes toast-in { from { opacity: 0; transform: translate(-50%, 10px); } }
+.slice { transform-origin: 110px 110px; }
+.mbar path { transition: fill .2s ease; }
+.cr-bar i { transition: width .35s cubic-bezier(.2, .8, .2, 1); }
+.banner { animation: rise-in .35s cubic-bezier(.2, .8, .2, 1) both; }
+@media (prefers-reduced-motion: reduce) {
+  #view, #view > *, .toast, .banner { animation: none !important; }
+  * { transition-duration: .01ms !important; }
+}
