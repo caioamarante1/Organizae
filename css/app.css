@@ -242,7 +242,7 @@
 .hero-num {
   display: block;
   font-family: var(--display);
-  font-size: min(clamp(2.4rem, 11.5vw, 3.3rem), (100vw - 40px) / var(--chars) * 1.85);
+  font-size: min(clamp(1.8rem, 8vw, 2.3rem), (100vw - 40px) / var(--chars) * 1.85);
   font-weight: 600;
   line-height: 1.1;
   letter-spacing: -0.025em;
@@ -254,7 +254,7 @@
   text-wrap: pretty;
 }
 .proj {
-  height: 150px;
+  height: 132px;
   margin-inline: calc(var(--gutter) * -1);
   padding: 0;
   cursor: crosshair;
@@ -1014,6 +1014,19 @@
 .menu small {
   display: block;
   font-weight: 400;
+}
+
+.yield {
+  display: grid;
+  gap: 12px;
+}
+.yield-preview {
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--accent-soft);
+}
+.sheet-panel .totals + .hint {
+  margin-top: 10px;
 }
 
 /* Importar */

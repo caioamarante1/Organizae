@@ -95,6 +95,7 @@ function forecastSheet() {
     ${group('A receber', '+', end.totalIn, end.income)}
     ${group('A pagar', '−', end.totalOut, end.expenses)}
     ${end.income.length || end.expenses.length ? '' : '<p class="empty">Nada agendado até lá, então a previsão é igual ao saldo de hoje.</p>'}
+    ${S.accounts.some(a => a.yield) ? '<p class="hint">O que o dinheiro guardado ainda vai render não entra na previsão.</p>' : ''}
     <div class="actions"><button type="button" class="btn" data-act="close">Fechar</button></div>`);
 }
 registerActions({ forecast: forecastSheet, loose: looseSheet });

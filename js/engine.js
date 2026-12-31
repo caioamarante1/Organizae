@@ -5,6 +5,7 @@
  * S.done[key] = { amount, accountId } marca como pago/recebido; em transferências, { amount, fromId, toId }.
  * `nobal: true` indica uma baixa que não mexeu no saldo (importação de extrato). */
 import { CASH, COLORS, S, replaceState, sampleData } from './state.js';
+import { accrue } from './yield.js';
 import { addDays, cents, dateIn, dayOf, daysBetween, norm, sum, todayStr, uid, ymAdd, ymDiff, ymOf } from './util.js';
 
 /* ── Buscas ── */
@@ -205,7 +206,9 @@ export function goalStatus(g) {
 /* ── Baixas e saldo ── */
 export function adjust(accountId, delta) {
   const a = accountById(accountId);
-  if (a) a.balance = cents(a.balance + delta);
+  if (!a) return;
+  accrue(a); // o que estava lá rende até hoje antes de o saldo mudar
+  a.balance = cents(a.balance + delta);
 }
 /** Aplica (dir = 1) ou desfaz (dir = −1) no saldo o efeito de uma baixa. */
 export function applyDone(type, dn, dir = 1) {
@@ -359,7 +362,13 @@ export function movements(accId) {
       }
     }
     for (const ad of S.adjusts)
-      if (ad.accountId === accId) out.push({ date: ad.date, title: 'Ajuste de saldo', sub: 'Saldo editado manualmente', amount: ad.delta });
+      if (ad.accountId === accId) {
+        const text =
+          ad.kind === 'yield'
+            ? { title: 'Rendimento', sub: 'Soma do mês, antes do imposto' }
+            : { title: 'Ajuste de saldo', sub: 'Saldo editado manualmente' };
+        out.push({ date: ad.date, ...text, amount: ad.delta });
+      }
     return out.sort((a, b) => b.date.localeCompare(a.date));
   });
 }

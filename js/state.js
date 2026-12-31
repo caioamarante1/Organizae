@@ -9,7 +9,7 @@ export const VERSION = 2;
 export const COLORS = ['#2a52c4', '#7b3fe4', '#e0712c', '#1c8551', '#c2332f', '#0f8a9a', '#c79a12', '#5b6a67'];
 /** Valor de formulário para dinheiro vivo; vira uma conta "Dinheiro em mãos" ao salvar. */
 export const CASH = 'cash';
-export const ACC_TYPES = ['Conta corrente', 'Poupança', 'Carteira', 'Investimento', 'Conta digital'];
+export const ACC_TYPES = ['Conta corrente', 'Poupança', 'Carteira', 'Investimento', 'Conta digital', 'Cofrinho'];
 
 /* `slot` é uma das 8 cores da paleta de gráficos (--s1…--s8, validada para daltonismo) ou 0 = cinza. */
 const DEFAULT_CATS = [
@@ -26,6 +26,8 @@ const DEFAULT_CATS = [
   ['extra', 'Renda extra', 'receita', 3],
   ['outras-receitas', 'Outras receitas', 'receita', 0],
 ];
+/** CDI em vigor quando esta versão saiu (Banco Central, 29/12/2026). A pessoa atualiza quando a taxa mudar. */
+const DEFAULT_CDI = { rate: 13.65, at: '2026-12-29' };
 const defaultCategories = () => DEFAULT_CATS.map(([id, name, kind, slot]) => ({ id, name, kind, slot }));
 
 /* ── Normalização ──
@@ -40,6 +42,10 @@ const isYm = v => /^\d{4}-\d{2}$/.test(v);
 const ymOr = (v, other) => (isYm(v) ? v : other);
 const day = v => Math.min(31, Math.max(1, Math.round(num(v)) || 1));
 const oneOf = (v, options) => (options.includes(v) ? v : options[0]);
+const yieldOf = y =>
+  y && num(y.rate) > 0 && isDate(y.last)
+    ? { mode: oneOf(y.mode, ['cdi', 'fixed']), rate: num(y.rate), last: y.last, frac: num(y.frac) }
+    : null;
 const withId = items => list(items).filter(x => safeId(x.id));
 
 export function normalize(raw) {
@@ -80,7 +86,9 @@ export function normalize(raw) {
       type: String(a.type || ACC_TYPES[0]),
       balance: num(a.balance),
       color: color(a.color),
+      yield: yieldOf(a.yield),
     })),
+    cdi: num(d.cdi?.rate) > 0 && isDate(d.cdi.at) ? { rate: num(d.cdi.rate), at: d.cdi.at } : { ...DEFAULT_CDI },
     cards: withId(d.cards).map(c => ({
       ...c,
       name: String(c.name || 'Cartão'),
@@ -220,7 +228,14 @@ export function readBackup(text) {
 
 /* ── Pontos de partida ── */
 /** Mantém perfil, categorias, preferências e bloqueio ao limpar os dados. */
-const keep = () => ({ onboarded: S.onboarded, profile: S.profile, categories: S.categories, prefs: S.prefs, security: S.security });
+const keep = () => ({
+  onboarded: S.onboarded,
+  profile: S.profile,
+  categories: S.categories,
+  prefs: S.prefs,
+  cdi: S.cdi,
+  security: S.security,
+});
 export const emptyData = () => normalize(keep());
 
 export function sampleData() {
@@ -239,7 +254,7 @@ export function sampleData() {
     accounts: [
       { id: azul, name: 'Banco Azul', type: 'Conta corrente', balance: 2340.5, color: COLORS[0] },
       { id: roxo, name: 'Banco Roxo', type: 'Conta digital', balance: 860.15, color: COLORS[1] },
-      { id: reserva, name: 'Reserva', type: 'Poupança', balance: 1850, color: COLORS[3] },
+      { id: reserva, name: 'Reserva', type: 'Cofrinho', balance: 1850, color: COLORS[3], yield: { mode: 'cdi', rate: 100, last: t } },
     ],
     cards: [
       {

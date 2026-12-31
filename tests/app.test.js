@@ -5,6 +5,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import * as state from '../js/state.js';
 import * as engine from '../js/engine.js';
 import * as parsers from '../js/parsers.js';
+import { accrue, dailyRate, earnings, estimate, isBusinessDay } from '../js/yield.js';
 import { parseQuick } from '../js/quickadd.js';
 import { addDays, dateIn, fmtDay, fmtMonth, monthName, monthShort, parseMoney, todayStr, ymAdd, ymOf } from '../js/util.js';
 
@@ -263,4 +264,35 @@ test('o service worker guarda todos os arquivos do app', () => {
     .flatMap(dir => readdirSync(new URL(dir, root), { recursive: true }).map(f => `${dir}/${f}`.replaceAll('\\', '/')))
     .filter(f => /\.\w+$/.test(f));
   for (const f of files) assert.ok(sw.includes(`'${f}'`), `falta em sw.js: ${f}`);
+});
+
+test('dias úteis pulam fim de semana e feriados', () => {
+  const off = ['2027-01-01', '2027-01-02', '2027-02-08', '2027-02-09', '2027-03-26', '2027-05-27', '2026-12-25', '2026-04-03'];
+  assert.deepEqual(off.filter(isBusinessDay), []);
+  assert.ok(['2026-12-31', '2027-01-04', '2027-02-10'].every(isBusinessDay));
+});
+
+test('cofrinho a 100% do CDI rende a taxa do ano em 252 dias úteis', () => {
+  assert.ok(Math.abs(dailyRate({ mode: 'cdi', rate: 100 }, 13.65) - 0.00050788) < 1e-8); // taxa diária divulgada pelo Banco Central
+  assert.equal(estimate(10000, { mode: 'cdi', rate: 100 }, 252, 13.65), 1365);
+  assert.equal(estimate(10000, { mode: 'fixed', rate: 12 }, 252), 1200);
+});
+
+test('o rendimento soma sozinho, sem repetir nem perder centavos', () => {
+  const piggy = (id, balance) => ({ id, name: id, balance, yield: { mode: 'cdi', rate: 100, last: '2026-12-31' } });
+  load({ accounts: [piggy('p', 1000), piggy('q', 1000), piggy('z', 5)], cdi: { rate: 13.65, at: '2026-12-29' } });
+  const [p, q, z] = state.S.accounts;
+  accrue(p, '2026-12-31');
+  assert.equal(p.balance, 1000); // hoje ainda não rendeu
+  accrue(p, '2027-01-04');
+  assert.equal(p.balance, 1000.5); // só 31/12 é dia útil no intervalo
+  accrue(p, '2027-01-04');
+  assert.equal(p.balance, 1000.5);
+  accrue(p, '2027-03-01');
+  for (let d = '2027-01-01'; d <= '2027-03-01'; d = addDays(d, 1)) accrue(q, d); // abrir todo dia dá o mesmo que abrir uma vez
+  assert.equal(q.balance, p.balance);
+  accrue(z, '2027-12-31');
+  assert.ok(Math.abs(z.balance - 5 * 1.1365) < 0.03);
+  assert.equal(earnings('p').total, Math.round((p.balance - 1000) * 100) / 100);
+  assert.equal(engine.movements('p')[0].title, 'Rendimento');
 });

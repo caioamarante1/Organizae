@@ -1,7 +1,7 @@
 /* Modo offline: guarda os arquivos do app no aparelho.
  * Busca primeiro na rede, para pegar atualizações; sem internet (ou com ela lenta demais), usa a cópia guardada.
  * Criou um arquivo novo? Inclua em FILES (o teste avisa se faltar) e aumente a versão. */
-const CACHE = 'organizae-v16';
+const CACHE = 'organizae-v17';
 const WAIT = 3000;
 const FILES = [
   './',
@@ -30,6 +30,7 @@ const FILES = [
   'js/ui/security.js',
   'js/ui/shell.js',
   'js/util.js',
+  'js/yield.js',
   'js/views/agenda.js',
   'js/views/analise.js',
   'js/views/carteira.js',

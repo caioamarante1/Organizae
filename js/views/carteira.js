@@ -1,19 +1,33 @@
 /* Carteira: contas, cartões, dívidas e metas. */
 import { S } from '../state.js';
 import { accName, cashAccount, cardUsed, debtStatus, faturaPaid, faturaTotal, goalStatus, openFaturaYm, totalBalance } from '../engine.js';
-import { brl, dateIn, esc, fmtDay, fmtMonth, percent, sum, todayStr, ymAdd } from '../util.js';
+import { earnings, yieldLabel } from '../yield.js';
+import { brl, dateIn, daysBetween, esc, fmtDay, fmtMonth, percent, sum, todayStr, ymAdd } from '../util.js';
 import { UI, inkOn, meter, registerActions, registerView, render, seg, swatch } from '../ui/shell.js';
 
 const head = (title, value, btn, act) =>
   `<header class="wallet-head"><h1><span>${title}</span><b class="num">${value}</b></h1><button class="btn" data-act="${act}">${btn}</button></header>`;
 const empty = (text, btn, act) => `<p class="empty">${text}<button class="btn primary" data-act="${act}">${btn}</button></p>`;
 
+/** Conta que rende mostra a taxa e quanto já rendeu no mês. */
+function accountNote(a) {
+  if (!a.yield) return esc(a.type);
+  const { month } = earnings(a.id);
+  return `${yieldLabel(a.yield)}${month ? ` <b class="in num">+${brl(month)} no mês</b>` : ''}`;
+}
+/** Taxa antiga faz o rendimento desandar do banco: lembra de conferir depois de 60 dias. */
+function cdiNotice() {
+  const a = S.accounts.find(x => x.yield?.mode === 'cdi');
+  if (!a || daysBetween(S.cdi.at, todayStr()) < 60) return '';
+  return `<button class="notice" data-act="edit-acc" data-id="${a.id}"><span><b>Confira a taxa do CDI</b><small>O app usa ${S.cdi.rate.toLocaleString('pt-BR')}% ao ano, de ${fmtDay(S.cdi.at)}.</small></span><span class="notice-go">Atualizar</span></button>`;
+}
+
 function contas() {
-  return `${head('Total nas contas', brl(totalBalance()), 'Nova conta', 'new-acc')}
+  return `${head('Total nas contas', brl(totalBalance()), 'Nova conta', 'new-acc')}${cdiNotice()}
     ${
       S.accounts.length
-        ? `<ul class="lines roomy">${S.accounts.map(a => `<li><button class="ln-t" data-act="acc-detail" data-id="${a.id}"><b>${swatch(a.color)} ${esc(a.name)}</b><small>${esc(a.type)}</small></button><b class="num ${a.balance < 0 ? 'out' : ''}">${brl(a.balance)}</b></li>`).join('')}${cashAccount() ? '' : `<li><button class="ln-t" data-act="open-cash"><b>${swatch('var(--sun)')} Dinheiro em mãos</b><small>O que está fora dos bancos</small></button><b class="num">${brl(0)}</b></li>`}</ul>
-    <div class="actions start">${S.accounts.length > 1 ? '<button class="btn" data-act="add-transfer">Transferir</button>' : ''}<button class="btn" data-act="import">Importar extrato</button></div>`
+        ? `<ul class="lines roomy">${S.accounts.map(a => `<li><button class="ln-t" data-act="acc-detail" data-id="${a.id}"><b>${swatch(a.color)} ${esc(a.name)}</b><small>${accountNote(a)}</small></button><b class="num ${a.balance < 0 ? 'out' : ''}">${brl(a.balance)}</b></li>`).join('')}${cashAccount() ? '' : `<li><button class="ln-t" data-act="open-cash"><b>${swatch('var(--sun)')} Dinheiro em mãos</b><small>O que está fora dos bancos</small></button><b class="num">${brl(0)}</b></li>`}</ul>
+    <div class="actions start"><button class="btn" data-act="new-piggy">Novo cofrinho</button>${S.accounts.length > 1 ? '<button class="btn" data-act="add-transfer">Transferir</button>' : ''}<button class="btn" data-act="import">Importar extrato</button></div>`
         : empty('Só o nome e o saldo: nenhum dado bancário é pedido.', 'Cadastrar conta', 'new-acc')
     }`;
 }

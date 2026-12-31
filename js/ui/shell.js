@@ -1,6 +1,7 @@
 /* Estrutura da tela: abas, desenho, tema, painel de formulários, avisos e registro de ações. */
 import { S, save, undo } from '../state.js';
 import { cached } from '../engine.js';
+import { accrueAll } from '../yield.js';
 import { $, cap, esc, plural, setHidden, todayStr, ymOf } from '../util.js';
 import { icon } from './icons.js';
 
@@ -57,6 +58,7 @@ function motionClass() {
   return cls;
 }
 export function render() {
+  if (accrueAll()) save(); // rendimentos dos dias que passaram
   const view = $('#view'),
     motion = motionClass();
   setHidden(S.prefs.hide);
@@ -89,6 +91,14 @@ export function goTo(tab, sub) {
   render();
   scrollTo(0, 0);
 }
+
+// Voltou ao app em outro dia: atualiza rendimentos, vencimentos e previsão.
+let shownOn = today;
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden || shownOn === todayStr() || document.body.classList.contains('locked')) return;
+  shownOn = todayStr();
+  render();
+});
 
 /* ── Tema ── */
 const darkQuery = matchMedia('(prefers-color-scheme: dark)');

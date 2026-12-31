@@ -32,6 +32,7 @@ import {
   dateIn,
   dayOf,
   esc,
+  fmtDay,
   fmtMonth,
   ifValue,
   moneyIn,
@@ -45,6 +46,7 @@ import {
   ymAdd,
   ymOf,
 } from '../util.js';
+import { accrue, businessDaysAhead, earnings, estimate, yieldLabel } from '../yield.js';
 import { icon } from './icons.js';
 import { UI, catColor, commit, meter, openSheet, registerActions, segRadio, swatch, tag, toast, twoStep } from './shell.js';
 
@@ -315,15 +317,27 @@ export function formTransfer(e = null, { occDate = null, date = todayStr(), from
 }
 
 /* ── Conta e extrato ── */
-export function formAccount(a = null) {
-  const v = a || { name: '', type: ACC_TYPES[0], balance: 0, color: newColor(S.accounts) };
-  openSheet(
-    `<h2>${a ? 'Editar conta' : 'Nova conta'}</h2>
+/** `preset` preenche uma conta nova (ex.: um cofrinho). */
+export function formAccount(a = null, preset = {}) {
+  const v = a || { name: '', type: ACC_TYPES[0], balance: 0, color: newColor(S.accounts), yield: null, ...preset };
+  const y = v.yield,
+    percentIn = n => String(n).replace('.', ',');
+  const panel = openSheet(
+    `<h2>${a ? 'Editar conta' : v.type === 'Cofrinho' ? 'Novo cofrinho' : 'Nova conta'}</h2>
   <form class="f" autocomplete="off">
-    <label class="fl">Nome do banco ou conta<input id="acc-name" name="name" required maxlength="40" value="${esc(v.name)}" placeholder="Ex.: Nubank, Caixa, carteira"></label>
+    <label class="fl">Nome<input id="acc-name" name="name" required maxlength="40" value="${esc(v.name)}" placeholder="Ex.: Nubank, Caixa, cofrinho da viagem"></label>
     <div class="two">
       <label class="fl">Tipo<select id="acc-type" name="type">${ACC_TYPES.map(t => option(t, t, t === v.type)).join('')}</select></label>
       <label class="fl">Saldo atual<input id="acc-balance" name="balance" inputmode="text" placeholder="0,00" value="${moneyIn(v.balance)}"></label>
+    </div>
+    <div class="yield" data-yield>
+      <div class="two">
+        <label class="fl">Rendimento<select id="acc-mode" name="mode">${option('', 'Não rende', !y)}${option('cdi', '% do CDI', y?.mode === 'cdi')}${option('fixed', 'Taxa fixa ao ano', y?.mode === 'fixed')}</select></label>
+        <label class="fl" data-rate><span data-rate-label></span><input id="acc-rate" name="rate" inputmode="decimal" value="${percentIn(y?.rate || 100)}"></label>
+      </div>
+      <label class="fl" data-cdi>CDI hoje (% ao ano)<input id="acc-cdi" name="cdi" inputmode="decimal" value="${percentIn(S.cdi.rate)}"></label>
+      <p class="hint" data-cdi>Conferido em ${fmtDay(S.cdi.at)} de ${S.cdi.at.slice(0, 4)}. A taxa muda poucas vezes por ano; ao atualizar aqui, vale para todas as contas, de hoje em diante.</p>
+      <p class="yield-preview" data-preview aria-live="polite"></p>
     </div>
     <p class="hint">Para saldo negativo, comece com “-”. Nenhum dado bancário é pedido.</p>
     ${colorPicker(v.color)}
@@ -331,8 +345,18 @@ export function formAccount(a = null) {
   </form>`,
     {
       onSubmit: d => {
+        const { mode, rate, cdi } = readYield();
+        if (mode && (rate <= 0 || (mode === 'cdi' && cdi <= 0))) {
+          toast('Informe a taxa de rendimento');
+          return;
+        }
+        S.accounts.forEach(x => accrue(x)); // fecha o que já rendeu com as taxas antigas
+        if (mode === 'cdi' && cdi !== S.cdi.rate) S.cdi = { rate: cdi, at: todayStr() };
         const data = { name: d.name.trim(), type: d.type, balance: parseMoney(d.balance), color: d.color };
+        data.yield = mode ? { mode, rate, last: todayStr(), frac: (a && a.yield?.frac) || 0 } : null;
         if (a) {
+          // Só é ajuste se a pessoa mexeu no campo de saldo.
+          if (data.balance === cents(v0)) data.balance = a.balance;
           const delta = cents(data.balance - a.balance);
           if (delta) S.adjusts.push({ id: uid(), accountId: a.id, date: todayStr(), delta });
           Object.assign(a, data);
@@ -341,14 +365,55 @@ export function formAccount(a = null) {
       },
     },
   );
+  const v0 = v.balance,
+    f = panel.querySelector('form'),
+    el = f.elements;
+  const readYield = () => ({
+    mode: el.type.value === 'Carteira' ? '' : el.mode.value,
+    rate: parseMoney(el.rate.value),
+    cdi: parseMoney(el.cdi.value),
+  });
+  const sync = () => {
+    const { mode, rate, cdi } = readYield(),
+      preview = f.querySelector('[data-preview]');
+    f.querySelector('[data-yield]').hidden = el.type.value === 'Carteira';
+    f.querySelector('[data-rate]').hidden = !mode;
+    f.querySelector('[data-rate-label]').textContent = mode === 'fixed' ? 'Taxa (% ao ano)' : '% do CDI';
+    f.querySelectorAll('[data-cdi]').forEach(x => {
+      x.hidden = mode !== 'cdi';
+    });
+    const balance = parseMoney(el.balance.value),
+      y = { mode, rate };
+    preview.hidden = !mode || balance <= 0 || rate <= 0 || (mode === 'cdi' && cdi <= 0);
+    if (!preview.hidden)
+      preview.innerHTML = `Rende cerca de <b class="num">${brl(estimate(balance, y, 1, cdi))}</b> por dia útil e <b class="num">${brl(estimate(balance, y, businessDaysAhead(), cdi))}</b> em um mês, antes do imposto.`;
+  };
+  el.type.addEventListener('change', () => {
+    if (el.type.value === 'Cofrinho' && !el.mode.value) el.mode.value = 'cdi';
+  });
+  el.mode.addEventListener('change', () => {
+    if (el.mode.value === 'fixed' && parseMoney(el.rate.value) >= 50) el.rate.value = '';
+    if (el.mode.value === 'cdi' && !el.rate.value) el.rate.value = '100';
+  });
+  f.addEventListener('input', sync);
+  f.addEventListener('change', sync);
+  sync();
+}
+function yieldPanel(a) {
+  if (!a.yield) return '';
+  const { month, total } = earnings(a.id),
+    { last } = a.yield;
+  return `<dl class="totals"><div><dt>Rendeu no mês</dt><dd class="num ${ifValue('in', month)}">+${brl(month)}</dd></div><div><dt>Rendeu no total</dt><dd class="num ${ifValue('in', total)}">+${brl(total)}</dd></div><div><dt>Próximo mês</dt><dd class="num">≈ ${brl(estimate(a.balance, a.yield, businessDaysAhead(last)))}</dd></div></dl>
+    <p class="hint">Valores antes do imposto. ${total ? `Num resgate, o Imposto de Renda pode levar até ${brl(total * 0.225)} do que rendeu. ` : 'Num resgate, o Imposto de Renda leva de 15% a 22,5% do que rendeu. '}Antes de 30 dias também há IOF. LCI e LCA são isentas. É uma estimativa: o valor do banco pode variar em centavos.</p>`;
 }
 export function accountSheet(a) {
   const byMonth = new Map();
   for (const m of movements(a.id).slice(0, 120)) byMonth.set(ymOf(m.date), [...(byMonth.get(ymOf(m.date)) || []), m]);
-  openSheet(`<h2>${esc(a.name)}</h2><p class="lead">${esc(a.type)}</p>
+  openSheet(`<h2>${esc(a.name)}</h2><p class="lead">${esc(a.type)}${a.yield ? `, ${yieldLabel(a.yield)}` : ''}</p>
     <p class="figure num">${brl(a.balance)}</p>
     <div class="actions start"><button type="button" class="btn sm" data-act="edit-acc" data-id="${a.id}">Editar conta</button>
       ${S.accounts.length > 1 ? `<button type="button" class="btn sm" data-act="add-transfer" data-from="${a.id}">Transferir</button>` : ''}</div>
+    ${yieldPanel(a)}
     ${
       [...byMonth]
         .map(([ym, items]) => {
@@ -657,6 +722,7 @@ registerActions({
     commit(`Encerrado a partir de ${monthName(ym)}`);
   },
   'new-acc': () => formAccount(),
+  'new-piggy': () => formAccount(null, { type: 'Cofrinho', yield: { mode: 'cdi', rate: 100 } }),
   'edit-acc': ({ id }) => formAccount(accountById(id)),
   'open-cash': () => {
     const account = accountById(resolveAccount(CASH));
