@@ -4,43 +4,43 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Organizaê</title>
-<meta name="theme-color" content="#e9edf2" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#10151c" media="(prefers-color-scheme: dark)">
-<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="description" content="Controle financeiro pessoal, offline e manual: contas, cartões, dívidas, metas e agenda de pagamentos.">
+<!-- connect-src 'self': o navegador bloqueia qualquer tentativa de enviar dados para outro endereço. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net/npm/xlsx@0.18.5/; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="theme-color" content="#ffffff">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Organizaê">
-<link rel="apple-touch-icon" href="icon-180.png">
-<link rel="icon" href="icon.svg" type="image/svg+xml">
-<link rel="icon" href="icon-192.png" sizes="192x192">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
 <link rel="manifest" href="manifest.json">
-<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&family=Manrope:wght@400;500;600;700;800&display=swap">
-<link rel="stylesheet" href="styles.css">
-<style>:root{padding-top:env(safe-area-inset-top,0px);padding-bottom:0}</style>
+<link rel="preload" href="fonts/figtree.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="css/base.css">
+<link rel="stylesheet" href="css/app.css">
+<script type="module" src="js/main.js"></script>
 </head>
-<body>
+<body data-tab="inicio">
 <div class="app">
   <header class="top">
-    <div class="brand"><span class="brand-mark"><svg viewBox="0 0 100 100" aria-hidden="true"><rect width="100" height="100" rx="24" fill="var(--accent)"/><circle cx="50" cy="60" r="21" fill="none" stroke="var(--accent-ink)" stroke-width="9"/><polyline points="33,31 50,16 67,31" fill="none" stroke="var(--logo-hat)" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span>Organiza<span class="brand-e">ê</span></span></div>
+    <span class="brand"><span class="logo" data-logo></span>Organizaê</span>
+    <button class="top-btn" data-act="search" data-icon="search" aria-label="Buscar"></button>
+    <button class="top-btn" id="hide" data-act="hide" aria-label="Esconder valores"></button>
     <button class="avatar" id="avatar" data-act="profile" aria-label="Abrir perfil"></button>
   </header>
-  <div class="banner" id="exbanner" hidden><span>Você está vendo <b>dados de exemplo</b>.</span><button data-act="clear-example">Limpar e começar</button></div>
+  <p class="example" id="exbanner" hidden><span>Dados de exemplo</span><button data-act="clear-example">Limpar e começar</button></p>
   <main id="view"></main>
 </div>
-<button class="fab" id="fab" data-act="new-ev"></button>
-<nav class="nav" aria-label="Seções"><div class="nav-in">
-  <button data-go="resumo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>Resumo</button>
-  <button data-go="agenda"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>Agenda</button>
-  <button data-go="contas"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10l9-6 9 6M5 10v8M9.5 10v8M14.5 10v8M19 10v8M3 21h18"/></svg>Contas</button>
-  <button data-go="cartoes"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="5" width="19" height="14" rx="2"/><path d="M2.5 10h19M6 15h4"/></svg>Cartões</button>
-  <button data-go="dividas"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19h16M7 15l4-4 3 3 5-6"/></svg>Dívidas</button>
-  <button data-go="graficos"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a9 9 0 1 0 9 9h-9z"/><path d="M15 3.5A9 9 0 0 1 20.5 9H15z"/></svg>Gráficos</button>
-</div></nav>
-<div class="sheet" id="sheet" hidden><div class="sheet-panel" id="sheet-panel" role="dialog" aria-modal="true"></div></div>
+<nav class="nav" aria-label="Seções">
+  <span class="brand"><span class="logo" data-logo></span>Organizaê</span>
+  <button data-act="go" data-tab="inicio" data-icon="home">Início</button>
+  <button data-act="go" data-tab="agenda" data-icon="calendar">Agenda</button>
+  <button class="add" data-act="add" data-icon="plus" aria-label="Adicionar"><span>Adicionar</span></button>
+  <button data-act="go" data-tab="carteira" data-icon="wallet">Carteira</button>
+  <button data-act="go" data-tab="analise" data-icon="chart">Análise</button>
+</nav>
+<div class="sheet" id="sheet" hidden><div class="sheet-panel" id="sheet-panel" role="dialog" aria-modal="true" aria-labelledby="sheet-title" tabindex="-1"></div></div>
 <div class="lock" id="lock" hidden></div>
 <div class="toast" id="toast" role="status" hidden></div>
-<script src="parsers.js"></script>
-<script src="app.js"></script>
+<noscript>O Organizaê precisa de JavaScript para funcionar.</noscript>
 </body>
 </html>
