@@ -4,7 +4,7 @@
  * Chaves: ev:<id>|<data> · card:<id>|<AAAA-MM> · debt:<id>|<AAAA-MM>
  * S.done[key] = { amount, accountId } marca como pago/recebido; em transferências, { amount, fromId, toId }.
  * `nobal: true` indica uma baixa que não mexeu no saldo (importação de extrato). */
-import { S, replaceState, sampleData } from './state.js';
+import { CASH, COLORS, S, replaceState, sampleData } from './state.js';
 import { addDays, cents, dateIn, dayOf, daysBetween, norm, sum, todayStr, uid, ymAdd, ymDiff, ymOf } from './util.js';
 
 /* ── Buscas ── */
@@ -15,6 +15,21 @@ export const eventById = id => S.events.find(e => e.id === id);
 export const catById = id => S.categories.find(c => c.id === id);
 export const accName = id => accountById(id)?.name || 'conta excluída';
 export const totalBalance = () => cents(sum(S.accounts, a => a.balance));
+/** Conta que guarda o dinheiro vivo, se já existir. */
+export const cashAccount = () => S.accounts.find(a => a.type === 'Carteira');
+/** Troca a escolha "Dinheiro em mãos" pelo id da conta, criando-a na primeira vez. */
+export function resolveAccount(id) {
+  if (id !== CASH) return id || null;
+  if (!cashAccount())
+    S.accounts.push({
+      id: uid(),
+      name: 'Dinheiro em mãos',
+      type: 'Carteira',
+      balance: 0,
+      color: COLORS[S.accounts.length % COLORS.length],
+    });
+  return cashAccount().id;
+}
 const repeats = e => e.repeat === 'monthly' || e.repeat === 'installments';
 
 /* ── Faturas do cartão ── */
@@ -431,15 +446,19 @@ export function averageSpending(ym) {
 
 /* ── Projeção do saldo ── */
 /** Saldo ao fim de cada dia, de hoje até `days` dias à frente, se tudo que está agendado acontecer.
- *  Atrasados entram hoje, porque ainda precisam ser pagos ou recebidos. */
+ *  Atrasados entram hoje, porque ainda precisam ser pagos ou recebidos.
+ *  O total reúne todo o dinheiro da pessoa, então itens sem conta também contam; `loose` lista os recebimentos
+ *  que ainda precisam de uma conta, para a tela destacá-los. */
 export function projectBalance(days) {
   const t = todayStr(),
     end = addDays(t, days);
   const start = totalBalance();
   const points = Array.from({ length: days + 1 }, (_, i) => ({ date: addDays(t, i), delta: 0, items: [] }));
   const pending = [...overdueList(), ...occRange(ymOf(t), ymOf(end)).filter(o => !o.done && o.date >= t && o.date <= end)];
+  const loose = [];
   for (const o of pending) {
     if (o.type !== 'pagar' && o.type !== 'receber') continue;
+    if (o.type === 'receber' && !o.accountId) loose.push(o);
     const p = points[Math.max(0, daysBetween(t, o.date))];
     p.delta += o.type === 'receber' ? o.amount : -o.amount;
     p.items.push(o);
@@ -447,7 +466,24 @@ export function projectBalance(days) {
   let balance = start;
   for (const p of points) p.balance = balance = cents(balance + p.delta);
   const lowest = points.reduce((a, p) => (p.balance < a.balance ? p : a), points[0]);
-  return { start, points, lowest, firstNegative: points.find(p => p.balance < 0) || null };
+  return { start, points, loose, lowest, firstNegative: points.find(p => p.balance < 0) || null };
+}
+
+/** A conta por trás da previsão até `date`: saldo de hoje + entradas − saídas = saldo final. */
+export function forecast(projection, date) {
+  const points = projection.points.filter(p => p.date <= date),
+    items = points.flatMap(p => p.items);
+  const income = items.filter(o => o.type === 'receber'),
+    expenses = items.filter(o => o.type === 'pagar');
+  return {
+    date,
+    income,
+    expenses,
+    loose: projection.loose.filter(o => o.date <= date),
+    totalIn: cents(sum(income, o => o.amount)),
+    totalOut: cents(sum(expenses, o => o.amount)),
+    balance: points.at(-1).balance,
+  };
 }
 
 /* ── Busca ── */

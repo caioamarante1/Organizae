@@ -1,9 +1,10 @@
 /* Formulários de lançamentos, contas, cartões, dívidas, metas, orçamento e categorias. */
-import { ACC_TYPES, COLORS, S } from '../state.js';
+import { ACC_TYPES, CASH, COLORS, S } from '../state.js';
 import {
   accountById,
   averageSpending,
   cardById,
+  cashAccount,
   cardUsed,
   catById,
   debtById,
@@ -18,6 +19,7 @@ import {
   kindOf,
   movements,
   openFaturaYm,
+  resolveAccount,
   settleEvent,
   splitSeries,
   updateEvent,
@@ -50,6 +52,8 @@ import { UI, catColor, commit, meter, openSheet, registerActions, segRadio, swat
 const option = (value, text, selected) => `<option value="${esc(value)}"${selected ? ' selected' : ''}>${esc(text)}</option>`;
 export const accOptions = (sel, none) =>
   (none ? option('', none, !sel) : '') + S.accounts.map(a => option(a.id, a.name, a.id === sel)).join('');
+/** Dinheiro vivo como opção, enquanto não houver uma conta do tipo Carteira (que já aparece na lista). */
+export const cashOption = (sel, prefix = '') => (cashAccount() ? '' : option(prefix + CASH, 'Dinheiro em mãos', sel === CASH));
 const catOptions = (kind, sel) =>
   S.categories
     .filter(c => c.kind === kind)
@@ -98,10 +102,8 @@ export function formEvent(e = null, { occDate = null, title = null, settled = nu
     later = laterInSeries(old, occDate);
   const src = v.cardId ? `card:${v.cardId}` : v.accountId ? `acc:${v.accountId}` : '';
   const srcOptions =
-    option('', 'Não vincular', !src) +
-    (S.accounts.length
-      ? `<optgroup label="Contas">${S.accounts.map(a => option(`acc:${a.id}`, a.name, src === `acc:${a.id}`)).join('')}</optgroup>`
-      : '') +
+    option('', 'Escolher depois', !src) +
+    `<optgroup label="Contas">${S.accounts.map(a => option(`acc:${a.id}`, a.name, src === `acc:${a.id}`)).join('')}${cashOption(v.accountId, 'acc:')}</optgroup>` +
     (S.cards.length
       ? `<optgroup label="Cartões (vai para a fatura)" data-cards>${S.cards.map(c => option(`card:${c.id}`, c.name, src === `card:${c.id}`)).join('')}</optgroup>`
       : '');
@@ -133,7 +135,7 @@ export function formEvent(e = null, { occDate = null, title = null, settled = nu
       <label class="fl" data-end>Termina em (opcional)<input id="ev-end" type="month" name="endYm" value="${v.endYm || ''}"></label>
     </div>
     <label class="check" data-settled><input type="checkbox" name="settled"><span data-settled-label></span></label>
-    <p class="hint" data-hint>Compras no cartão entram na fatura, de acordo com o dia de fechamento.</p>
+    <p class="hint" data-hint></p>
     ${later ? scopeField(ymOf(occDate)) : ''}
     <label class="fl">Observação<textarea id="ev-notes" name="notes" maxlength="300">${esc(v.notes || '')}</textarea></label>
     ${formActions('event', old?.id, later ? endButton(ymOf(occDate)) : '')}
@@ -164,8 +166,15 @@ export function formEvent(e = null, { occDate = null, title = null, settled = nu
           toast('Informe um valor');
           return;
         }
+        const settling = !old && d.settled && !f.querySelector('[data-settled]').hidden;
+        if (settling && obj.type === 'receber' && !obj.accountId) {
+          toast('Escolha onde o dinheiro entrou');
+          el.src.focus();
+          return;
+        }
+        obj.accountId = resolveAccount(obj.accountId);
         saveEvent(old, obj, d, occDate);
-        if (!old && d.settled && !f.querySelector('[data-settled]').hidden) settleEvent(obj);
+        if (settling) settleEvent(obj);
         commit(old ? 'Lançamento atualizado' : 'Lançamento salvo');
       },
     },
@@ -174,7 +183,8 @@ export function formEvent(e = null, { occDate = null, title = null, settled = nu
   const f = panel.querySelector('form'),
     el = f.elements;
   if (old) panel.dataset.edit = old.id;
-  let catTouched = !!v.categoryId,
+  let srcTouched = !!old || !!src,
+    catTouched = !!v.categoryId,
     settledTouched = settled !== null,
     catKind = null;
   if (settledTouched) el.settled.checked = settled;
@@ -197,8 +207,18 @@ export function formEvent(e = null, { occDate = null, title = null, settled = nu
       cards.hidden = cards.disabled = type !== 'pagar';
       if (type !== 'pagar' && el.src.value.startsWith('card:')) el.src.value = '';
     }
+    // Recebimento novo começa em "Dinheiro em mãos", para nenhum valor ficar sem lugar.
+    if (!srcTouched) el.src.value = receiving ? `acc:${cashAccount()?.id || CASH}` : '';
     const onCard = el.src.value.startsWith('card:');
-    f.querySelector('[data-hint]').hidden = !onCard;
+    const hint = onCard
+      ? 'Compras no cartão entram na fatura, de acordo com o dia de fechamento.'
+      : type !== 'lembrete' && !el.src.value
+        ? receiving
+          ? 'Entra na previsão. Ao receber, você escolhe a conta. Se for em espécie, use uma conta de dinheiro.'
+          : 'Sem conta, o app pergunta de onde saiu quando você marcar como pago.'
+        : '';
+    f.querySelector('[data-hint]').textContent = hint;
+    f.querySelector('[data-hint]').hidden = !hint;
     f.querySelector('[data-settled]').hidden = !!old || onCard || type === 'lembrete' || repeat !== 'none' || el.date.value > todayStr();
     f.querySelector('[data-settled-label]').textContent = receiving
       ? 'Já recebi (entra no saldo da conta)'
@@ -215,6 +235,7 @@ export function formEvent(e = null, { occDate = null, title = null, settled = nu
     if (!catTouched) suggestCat();
   });
   f.addEventListener('change', ev => {
+    if (ev.target === el.src) srcTouched = true;
     if (ev.target === el.categoryId) catTouched = true;
     if (ev.target === el.settled) settledTouched = true;
     sync();
@@ -637,6 +658,10 @@ registerActions({
   },
   'new-acc': () => formAccount(),
   'edit-acc': ({ id }) => formAccount(accountById(id)),
+  'open-cash': () => {
+    const account = accountById(resolveAccount(CASH));
+    commit('', { reopen: () => formAccount(account) });
+  },
   'acc-detail': ({ id }) => accountSheet(accountById(id)),
   'new-card': () => formCard(),
   'edit-card': ({ id }) => formCard(cardById(id)),

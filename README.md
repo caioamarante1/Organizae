@@ -4,7 +4,7 @@ Um app de controle financeiro pessoal, offline e manual: contas/bancos (apenas o
 
 ## O que ele faz
 
-- **Início:** saldo de hoje e previsão para os próximos 45 dias, com o menor saldo do período.
+- **Início:** saldo total de todas as contas e a previsão, com cada valor que entra no cálculo.
 - **Lançamento por texto:** escreva "mercado 45,90 ontem no cartão" e o app preenche tudo.
 - **Agenda:** contas a pagar, a receber, transferências e lembretes, em calendário ou lista.
 - **Carteira:** contas, cartões, dívidas e metas de economia.

@@ -1,9 +1,25 @@
 /* Início: saldo de hoje, para onde ele vai nos próximos 45 dias e o que está vencendo. */
 import { S } from '../state.js';
-import { budgetStatus, occRange, overdueList, projectBalance } from '../engine.js';
-import { addDays, brl, dateIn, daysBetween, esc, fmtDay, monthName, percent, plural, todayStr, ymAdd, ymOf } from '../util.js';
+import { budgetStatus, cashAccount, eventById, forecast, occRange, overdueList, projectBalance, resolveAccount } from '../engine.js';
+import {
+  addDays,
+  brl,
+  dateIn,
+  daysBetween,
+  esc,
+  fmtDay,
+  ifValue,
+  monthName,
+  percent,
+  plural,
+  sum,
+  todayStr,
+  ymAdd,
+  ymOf,
+} from '../util.js';
 import { icon } from '../ui/icons.js';
-import { catColor, greeting, meter, registerView, swatch } from '../ui/shell.js';
+import { catColor, commit, greeting, meter, openSheet, registerActions, registerView, swatch, toast } from '../ui/shell.js';
+import { accOptions, cashOption } from '../ui/forms.js';
 import { occList } from '../ui/occ.js';
 import { dataNotices } from '../ui/profile.js';
 
@@ -15,20 +31,79 @@ function forecastDate(t) {
   const end = dateIn(ymOf(t), 31);
   return daysBetween(t, end) >= 5 ? end : dateIn(ymAdd(ymOf(t), 1), 31);
 }
-function outlook(p) {
+/** Só fala do menor saldo quando ele é um alerta; a previsão em si fica no quadro grande. */
+function outlook(p, end) {
   if (p.firstNegative) return `<b>Fica negativo em ${fmtDay(p.firstNegative.date)}</b>: ${brl(p.firstNegative.balance)}`;
-  const target = forecastDate(todayStr()),
-    at = p.points.find(x => x.date === target);
-  const low =
-    p.lowest.balance < Math.min(p.start, at.balance) ? `. O menor saldo é ${brl(p.lowest.balance)}, em ${fmtDay(p.lowest.date)}` : '';
-  return `Fim de ${monthName(ymOf(target))}: <b>${brl(at.balance)}</b>${low}`;
+  return p.lowest.balance < Math.min(p.start, end.balance)
+    ? `Menor saldo: <b>${brl(p.lowest.balance)}</b>, em ${fmtDay(p.lowest.date)}`
+    : 'Arraste no gráfico para ver cada dia';
 }
+const currentForecast = () => {
+  const p = projectBalance(DAYS);
+  return { p, end: forecast(p, forecastDate(todayStr())) };
+};
+
+/** As contas que formam o saldo total. */
+const accountStrip = () =>
+  S.accounts.length
+    ? `<ul class="strip" aria-label="Contas que formam o saldo">${S.accounts.map(a => `<li><button data-act="acc-detail" data-id="${a.id}"><span>${swatch(a.color)} ${esc(a.name)}</span><b class="num">${brl(a.balance)}</b></button></li>`).join('')}${cashAccount() ? '' : `<li><button data-act="open-cash"><span>${swatch('var(--sun)')} Dinheiro em mãos</span><b class="num">${brl(0)}</b></button></li>`}<li><button class="strip-add" data-act="new-acc">${icon('plus')}Conta</button></li></ul>`
+    : '<p class="empty start">Reúna aqui todas as suas contas, até o dinheiro da carteira.<button class="btn primary" data-act="new-acc">Cadastrar conta</button></p>';
+
+/* ── Dinheiro a receber sem conta ── */
+function looseNotice(loose) {
+  if (!loose.length) return '';
+  return `<button class="notice loose" data-act="loose"><span><b>${brl(sum(loose, o => o.amount))} a receber sem conta definida</b><small>Já está somado na previsão. Falta dizer em qual conta entra.</small></span><span class="notice-go">Definir</span></button>`;
+}
+function looseSheet() {
+  // Uma série mensal aparece uma vez só: a escolha vale para todos os meses.
+  const events = [...new Set(currentForecast().end.loose.map(o => o.refId))].map(eventById);
+  openSheet(
+    `<h2>Onde este dinheiro entra?</h2>
+    <p class="lead">O valor já conta na previsão. Ao marcar como recebido, ele entra no saldo da conta escolhida.</p>
+    <form class="f" autocomplete="off">
+      ${events.map(e => `<label class="fl"><span class="row"><span>${esc(e.title)}, ${e.repeat === 'monthly' ? 'todo mês' : fmtDay(e.date)}</span><b class="num in">+${brl(e.amount)}</b></span><select name="${e.id}">${accOptions(null, 'Escolher depois')}${cashOption()}</select></label>`).join('')}
+      <div class="actions"><button type="button" class="btn ghost" data-act="close">Cancelar</button><button class="btn primary">Salvar</button></div>
+    </form>`,
+    {
+      onSubmit: d => {
+        const chosen = events.filter(e => d[e.id]);
+        if (!chosen.length) {
+          toast('Escolha pelo menos uma conta');
+          return;
+        }
+        for (const e of chosen) e.accountId = resolveAccount(d[e.id]);
+        commit('Conta definida');
+      },
+    },
+  );
+}
+
+/* ── A conta da previsão, item por item ── */
+function forecastSheet() {
+  const { p, end } = currentForecast();
+  const group = (title, sign, total, list) =>
+    list.length ? `<h3 class="row"><span>${title}</span><span class="num">${sign}${brl(total)}</span></h3>${occList(list, '')}` : '';
+  openSheet(`<h2>Previsão para ${fmtDay(end.date)}</h2>
+    <dl class="ledger">
+      ${S.accounts.length > 1 ? S.accounts.map(a => `<div class="part"><dt>${esc(a.name)}</dt><dd class="num">${brl(a.balance)}</dd></div>`).join('') : ''}
+      <div><dt>Saldo total hoje</dt><dd class="num">${brl(p.start)}</dd></div>
+      <div><dt>A receber</dt><dd class="num ${ifValue('in', end.totalIn)}">+${brl(end.totalIn)}</dd></div>
+      <div><dt>A pagar</dt><dd class="num ${ifValue('out', end.totalOut)}">−${brl(end.totalOut)}</dd></div>
+      <div class="ledger-end"><dt>Previsão</dt><dd class="num">${brl(end.balance)}</dd></div>
+    </dl>
+    ${end.loose.length ? `${looseNotice(end.loose)}` : ''}
+    ${group('A receber', '+', end.totalIn, end.income)}
+    ${group('A pagar', '−', end.totalOut, end.expenses)}
+    ${end.income.length || end.expenses.length ? '' : '<p class="empty">Nada agendado até lá, então a previsão é igual ao saldo de hoje.</p>'}
+    <div class="actions"><button type="button" class="btn" data-act="close">Fechar</button></div>`);
+}
+registerActions({ forecast: forecastSheet, loose: looseSheet });
 
 function html() {
   const t = todayStr(),
     cur = ymOf(t),
     until = addDays(t, 15);
-  const p = projectBalance(DAYS),
+  const { p, end } = currentForecast(),
     overdue = overdueList();
   const next = occRange(cur, ymAdd(cur, 1)).filter(o => !o.done && o.date >= t && o.date <= until);
   const tight = budgetStatus(cur).slice(0, 3),
@@ -37,19 +112,27 @@ function html() {
   const moves = p.points.some(x => x.delta);
   return `<section class="hero">
       <p class="hero-hi">${greeting()}${name ? `, ${esc(name)}` : ''}</p>
-      <h1><span class="hero-label" id="hero-label">Saldo nas contas</span><span class="hero-num num" id="hero-num" style="--chars:${longest}">${brl(p.start)}</span></h1>
-      <p class="hero-out" id="hero-out">${S.accounts.length ? outlook(p) : 'Cadastre uma conta para ver seu saldo e a previsão.'}</p>
+      <div class="figures" style="--chars:${longest}">
+        <h1><span class="hero-label" id="hero-label">Saldo total hoje</span><span class="hero-num num" id="hero-num">${brl(p.start)}</span></h1>
+        ${S.accounts.length ? `<p><span class="hero-label">Previsão para o fim de ${monthName(ymOf(end.date))}</span><span class="hero-num num" id="hero-end">${brl(end.balance)}</span></p>` : ''}
+      </div>
+      ${
+        S.accounts.length
+          ? `<button class="sum" data-act="forecast"><span>A receber<b class="num">+${brl(end.totalIn)}</b></span><span>A pagar<b class="num">−${brl(end.totalOut)}</b></span><span class="sum-go">Ver detalhes</span></button>
+      <p class="hero-out" id="hero-out">${outlook(p, end)}</p>`
+          : '<p class="hero-out">Cadastre uma conta para ver seu saldo e a previsão.</p>'
+      }
       ${S.accounts.length && moves ? '<div class="proj" id="proj" tabindex="0" role="slider" aria-label="Previsão do saldo por dia"></div>' : ''}
     </section>
+    ${accountStrip()}
+    ${looseNotice(end.loose)}
     <button class="quick-open" data-act="quick">${icon('plus')}<span>Escreva: <q>mercado 45,90 ontem</q></span></button>
     ${dataNotices()}
-    <div class="cols"><div>
+    <div class="${tight.length ? 'cols' : 'cols single'}"><div>
       ${overdue.length ? `<section><h2 class="row"><span>Atrasados</span><small>${plural(overdue.length, 'item', 'itens')}</small></h2>${occList(overdue, '')}</section>` : ''}
       <section><h2 class="row"><span>Próximos 15 dias</span><small>até ${fmtDay(until)}</small></h2>
         ${occList(next, S.accounts.length ? 'Nada vencendo até lá.' : 'Suas contas a pagar e a receber aparecem aqui.')}</section>
     </div><div>
-      <section><h2 class="row"><span>Contas</span><button class="link" data-act="go" data-tab="carteira" data-sub="contas">Ver todas</button></h2>
-        ${S.accounts.length ? `<ul class="lines">${S.accounts.map(a => `<li><button class="ln-t" data-act="acc-detail" data-id="${a.id}"><b>${swatch(a.color)} ${esc(a.name)}</b></button><b class="num">${brl(a.balance)}</b></li>`).join('')}</ul>` : '<p class="empty">Nenhuma conta ainda.<button class="btn primary" data-act="new-acc">Cadastrar conta</button></p>'}</section>
       ${
         tight.length
           ? `<section><h2 class="row"><span>Orçamento de ${monthName(cur)}</span><button class="link" data-act="go" data-tab="analise" data-sub="orcamento">Ver todo</button></h2>
@@ -129,7 +212,7 @@ function mount(root) {
     if (day === null) return;
     day = null;
     box.querySelector('#pj-cursor')?.setAttribute('hidden', '');
-    label.textContent = 'Saldo nas contas';
+    label.textContent = 'Saldo total hoje';
     num.textContent = brl(p.start);
     out.innerHTML = resting;
   };

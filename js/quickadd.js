@@ -1,8 +1,8 @@
 /* Lançamento por texto: "mercado 45,90 ontem no cartão azul" → lançamento preenchido.
  * Tudo por regras simples, no aparelho. Cada regra reconhece um trecho e o retira; o que sobra é a descrição. */
-import { S } from './state.js';
+import { CASH, S } from './state.js';
 import { addDays, cents, dateIn, norm, toDate, todayStr, ymAdd, ymOf } from './util.js';
-import { catOf } from './engine.js';
+import { cashAccount, catOf } from './engine.js';
 import { parseAmount } from './parsers.js';
 
 const WEEKDAYS = ['domingo', 'segunda', 'terca', 'quarta', 'quinta', 'sexta', 'sabado'];
@@ -70,6 +70,7 @@ function readPlace(r, type) {
   const places = [...S.accounts.map(x => ({ x, card: false })), ...(type === 'pagar' ? S.cards.map(x => ({ x, card: true })) : [])];
   const quote = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const link = '(?:\\b(?:no|na|com|pelo|pela|em|do|da|conta|cartao|banco|debito|credito) )*';
+  if (r.take(/\b(?:em|no|com) (?:dinheiro|especie)\b/)) return { x: cashAccount() || { id: CASH }, card: false };
   const byName = [...places]
     .sort((a, b) => b.x.name.length - a.x.name.length)
     .find(p => r.has(new RegExp(`\\b${quote(norm(p.x.name))}\\b`)));
@@ -150,6 +151,8 @@ export function parseQuick(input, today = todayStr()) {
     accountId: place && !place.card ? place.x.id : null,
     cardId: place?.card ? place.x.id : null,
   };
+  // Recebimento sem banco citado é dinheiro que está com a pessoa: entra em "Dinheiro em mãos".
+  if (type === 'receber' && !draft.accountId) draft.accountId = cashAccount()?.id || CASH;
   if (type !== 'lembrete') draft.categoryId = catOf(draft) || undefined;
   // Já aconteceu: a frase diz ("paguei"), ou a data passou. No cartão quem se paga é a fatura.
   const settled = type !== 'lembrete' && !draft.cardId && draft.repeat === 'none' && draft.date <= today && (past || draft.date < today);

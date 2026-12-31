@@ -37,9 +37,11 @@ export const daysIn = ym => {
 /** Dia do mês respeitando meses curtos: dateIn('2026-02', 31) → '2026-02-28'. */
 export const dateIn = (ym, day) => `${ym}-${pad(Math.min(day, daysIn(ym)))}`;
 
+/** Datas em português, com o nome do mês em maiúscula (escolha de estilo do app). */
 const dateFmt = opts => {
   const f = new Intl.DateTimeFormat('pt-BR', opts);
-  return date => f.format(toDate(date)).replace(/\./g, '');
+  const text = part => (part.type === 'month' ? cap(part.value) : part.value);
+  return date => f.formatToParts(toDate(date)).map(text).join('').replace(/\./g, '');
 };
 export const fmtDate = dateFmt({ weekday: 'short', day: '2-digit', month: 'short' });
 export const fmtDay = dateFmt({ day: 'numeric', month: 'short' });

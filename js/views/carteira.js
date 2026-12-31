@@ -1,6 +1,6 @@
 /* Carteira: contas, cartões, dívidas e metas. */
 import { S } from '../state.js';
-import { accName, cardUsed, debtStatus, faturaPaid, faturaTotal, goalStatus, openFaturaYm, totalBalance } from '../engine.js';
+import { accName, cashAccount, cardUsed, debtStatus, faturaPaid, faturaTotal, goalStatus, openFaturaYm, totalBalance } from '../engine.js';
 import { brl, dateIn, esc, fmtDay, fmtMonth, percent, sum, todayStr, ymAdd } from '../util.js';
 import { UI, inkOn, meter, registerActions, registerView, render, seg, swatch } from '../ui/shell.js';
 
@@ -12,7 +12,7 @@ function contas() {
   return `${head('Total nas contas', brl(totalBalance()), 'Nova conta', 'new-acc')}
     ${
       S.accounts.length
-        ? `<ul class="lines roomy">${S.accounts.map(a => `<li><button class="ln-t" data-act="acc-detail" data-id="${a.id}"><b>${swatch(a.color)} ${esc(a.name)}</b><small>${esc(a.type)}</small></button><b class="num ${a.balance < 0 ? 'out' : ''}">${brl(a.balance)}</b></li>`).join('')}</ul>
+        ? `<ul class="lines roomy">${S.accounts.map(a => `<li><button class="ln-t" data-act="acc-detail" data-id="${a.id}"><b>${swatch(a.color)} ${esc(a.name)}</b><small>${esc(a.type)}</small></button><b class="num ${a.balance < 0 ? 'out' : ''}">${brl(a.balance)}</b></li>`).join('')}${cashAccount() ? '' : `<li><button class="ln-t" data-act="open-cash"><b>${swatch('var(--sun)')} Dinheiro em mãos</b><small>O que está fora dos bancos</small></button><b class="num">${brl(0)}</b></li>`}</ul>
     <div class="actions start">${S.accounts.length > 1 ? '<button class="btn" data-act="add-transfer">Transferir</button>' : ''}<button class="btn" data-act="import">Importar extrato</button></div>`
         : empty('Só o nome e o saldo: nenhum dado bancário é pedido.', 'Cadastrar conta', 'new-acc')
     }`;

@@ -1,6 +1,6 @@
 /* Painel "Adicionar" (lançamento por texto + atalhos) e busca. */
-import { S } from '../state.js';
-import { accName, cardById, catById, search, settleEvent } from '../engine.js';
+import { CASH, S } from '../state.js';
+import { accName, cardById, catById, search, resolveAccount, settleEvent } from '../engine.js';
 import { parseQuick } from '../quickadd.js';
 import { $, brl, esc, fmtDate, plural, uid } from '../util.js';
 import { icon } from './icons.js';
@@ -26,11 +26,11 @@ function describe({ draft: d, settled, ready }) {
   const bits = [
     fmtDate(d.date),
     d.repeat === 'monthly' ? 'todo mês' : d.repeat === 'installments' ? `${d.count} parcelas` : '',
-    d.cardId ? cardById(d.cardId).name : d.accountId ? accName(d.accountId) : '',
+    d.cardId ? cardById(d.cardId).name : d.accountId ? (d.accountId === CASH ? 'Dinheiro em mãos' : accName(d.accountId)) : '',
     catById(d.categoryId)?.name || '',
     settled ? (d.type === 'receber' ? 'já recebido' : 'já pago') : '',
   ].filter(Boolean);
-  return `<span class="qp-top"><b>${esc(d.title)}</b>${d.type === 'lembrete' ? '<b>Lembrete</b>' : `<b class="num ${d.type === 'receber' ? 'in' : 'out'}">${sign}${brl(d.amount)}</b>`}</span><span class="qp-bits">${bits.map(b => `<span>${esc(b)}</span>`).join('')}</span>`;
+  return `<span class="qp-top"><b>${esc(d.title)}</b>${d.type === 'lembrete' ? '<b>Lembrete</b>' : `<b class="num ${d.type === 'receber' ? 'in' : 'out'}">${sign}${brl(d.amount)}</b>`}</span><span class="qp-bits">${bits.map(b => `<span>${esc(b)}</span>`).join('')}</span>${d.type === 'receber' && !d.accountId ? '<small>Falta dizer onde entra. Escreva o nome da conta ou “em dinheiro”.</small>' : ''}`;
 }
 
 export function addSheet(focus = false) {
@@ -51,7 +51,12 @@ export function addSheet(focus = false) {
           toast('Escreva o que é e o valor. Ex.: padaria 12,50');
           return;
         }
-        const ev = { id: uid(), ...parsed.draft };
+        if (parsed.settled && parsed.draft.type === 'receber' && !parsed.draft.accountId) {
+          formEvent(parsed.draft, { settled: true });
+          toast('Escolha onde o dinheiro entrou');
+          return;
+        }
+        const ev = { id: uid(), ...parsed.draft, accountId: resolveAccount(parsed.draft.accountId) };
         S.events.push(ev);
         if (parsed.settled) settleEvent(ev);
         commit(`${ev.title} salvo`);

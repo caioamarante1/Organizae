@@ -7,6 +7,8 @@ export const KEY = 'meucaixa.v1';
 export const VERSION = 2;
 
 export const COLORS = ['#2a52c4', '#7b3fe4', '#e0712c', '#1c8551', '#c2332f', '#0f8a9a', '#c79a12', '#5b6a67'];
+/** Valor de formulário para dinheiro vivo; vira uma conta "Dinheiro em mãos" ao salvar. */
+export const CASH = 'cash';
 export const ACC_TYPES = ['Conta corrente', 'Poupança', 'Carteira', 'Investimento', 'Conta digital'];
 
 /* `slot` é uma das 8 cores da paleta de gráficos (--s1…--s8, validada para daltonismo) ou 0 = cinza. */

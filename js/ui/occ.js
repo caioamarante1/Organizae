@@ -1,11 +1,10 @@
 /* Linha de um lançamento e as ações de marcar como feito. */
 import { S, save } from '../state.js';
-import { accName, findOcc, markDone, overdueList, unmarkDone } from '../engine.js';
-import { brl, daysBetween, esc, fmtDate, moneyIn, parseMoney, sum, plural, toDate, todayStr } from '../util.js';
+import { accName, cardById, debtById, eventById, findOcc, markDone, overdueList, resolveAccount, unmarkDone } from '../engine.js';
+import { brl, daysBetween, esc, fmtDate, moneyIn, parseMoney, sum, plural, toDate, todayStr, monthShort, ymOf } from '../util.js';
 import { icon } from './icons.js';
 import { UI, closeSheet, commit, daysAgo, openSheet, registerActions, render, tag, toast } from './shell.js';
-import { accOptions, cardDetail, formDebt, formEvent, formTransfer } from './forms.js';
-import { cardById, debtById, eventById } from '../engine.js';
+import { accOptions, cashOption, cardDetail, formDebt, formEvent, formTransfer } from './forms.js';
 
 const TYPE_LABEL = { pagar: 'A pagar', receber: 'A receber', lembrete: 'Lembrete' };
 function origin(o) {
@@ -19,7 +18,7 @@ function amountText(o) {
   return { receber: '+', pagar: '−', transferir: '' }[o.type] + brl(o.amount);
 }
 const weekday = date => toDate(date).toLocaleDateString('pt-BR', { weekday: 'short' }).replace('.', '');
-const month = date => toDate(date).toLocaleDateString('pt-BR', { month: 'short' }).replace('.', '');
+const month = date => monthShort(ymOf(date));
 
 /** `dates`: mostra a coluna de data (o dia só aparece na primeira linha de cada data). */
 export function occList(list, empty, { dates = true } = {}) {
@@ -75,7 +74,7 @@ function settle(o) {
     <p class="lead">${moving ? `${esc(accName(o.fromId))} para ${esc(accName(o.toId))}` : esc(o.title) + (o.tag ? ` (${esc(o.tag)})` : '')}, ${fmtDate(o.date)}</p>
     <form class="f" autocomplete="off">
       <label class="fl">Valor ${moving ? 'transferido' : receiving ? 'recebido' : 'pago'}<input id="st-amount" name="amount" inputmode="decimal" required value="${moneyIn(o.amount)}"></label>
-      ${moving ? '' : `<label class="fl">${receiving ? 'Entrou em' : 'Saiu de'}<select id="st-acc" name="accountId">${accOptions(o.accountId, 'Não alterar saldo')}</select></label>`}
+      ${moving ? '' : `<label class="fl">${receiving ? 'Entrou em' : 'Saiu de'}<select id="st-acc" name="accountId" required>${o.accountId ? '' : '<option value="" selected disabled>Escolha uma opção</option>'}${accOptions(o.accountId)}${cashOption()}<option value="none">Não mexer no saldo</option></select></label>`}
       ${confirmActions}
     </form>`,
     {
@@ -85,7 +84,12 @@ function settle(o) {
           toast('Informe um valor');
           return;
         }
-        markDone(o, moving ? { amount, fromId: o.fromId, toId: o.toId } : { amount, accountId: d.accountId || null });
+        markDone(
+          o,
+          moving
+            ? { amount, fromId: o.fromId, toId: o.toId }
+            : { amount, accountId: d.accountId === 'none' ? null : resolveAccount(d.accountId) },
+        );
         commit(moving ? 'Transferência feita' : receiving ? 'Recebido' : 'Pago');
       },
     },

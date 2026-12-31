@@ -6,7 +6,7 @@ import * as state from '../js/state.js';
 import * as engine from '../js/engine.js';
 import * as parsers from '../js/parsers.js';
 import { parseQuick } from '../js/quickadd.js';
-import { addDays, dateIn, parseMoney, todayStr, ymAdd, ymOf } from '../js/util.js';
+import { addDays, dateIn, fmtDay, fmtMonth, monthName, monthShort, parseMoney, todayStr, ymAdd, ymOf } from '../js/util.js';
 
 const t = todayStr(),
   cur = ymOf(t);
@@ -38,6 +38,13 @@ beforeEach(() => load({}));
 test('valores digitados no formato brasileiro', () => {
   const cases = { '1.500': 1500, '1.234,56': 1234.56, '1500,5': 1500.5, '12.50': 12.5, '-20': -20, 'R$ 10,00': 10, '': 0, abc: 0 };
   for (const [text, value] of Object.entries(cases)) assert.equal(parseMoney(text), value, text);
+});
+
+test('meses aparecem com inicial maiúscula', () => {
+  assert.deepEqual(
+    [fmtMonth('2027-01'), monthName('2027-03'), fmtDay('2027-01-04'), monthShort('2026-12')],
+    ['Janeiro de 2027', 'Março', '4 de Jan', 'Dez'],
+  );
 });
 
 test('meses curtos e virada de ano', () => {
@@ -133,6 +140,27 @@ test('projeção soma o que está agendado e acha o menor saldo', () => {
   assert.equal(p.points.at(-1).balance, 600);
 });
 
+test('a previsão reúne tudo e destaca recebimentos sem conta; receber não muda o total previsto', () => {
+  load({
+    events: [
+      bill({ id: '1', repeat: 'none', date: addDays(t, 2), amount: 2000, type: 'receber', accountId: null }),
+      bill({ id: '2', repeat: 'none', date: addDays(t, 3), amount: 300, type: 'receber' }),
+      bill({ id: '3', repeat: 'none', date: addDays(t, 4), amount: 100, accountId: null }),
+    ],
+  });
+  const read = () => {
+    const f = engine.forecast(engine.projectBalance(10), addDays(t, 10));
+    return [f.totalIn, f.totalOut, f.balance, f.loose.length];
+  };
+  assert.deepEqual(read(), [2300, 100, 3700, 1]);
+  engine.eventById('1').accountId = engine.resolveAccount(state.CASH);
+  assert.deepEqual(read(), [2300, 100, 3700, 0]);
+  assert.equal(engine.cashAccount().name, 'Dinheiro em mãos');
+  assert.equal(engine.resolveAccount(state.CASH), engine.cashAccount().id);
+  engine.markDone(engine.findOcc(`ev:1|${addDays(t, 2)}`), { amount: 2000, accountId: engine.cashAccount().id });
+  assert.deepEqual([engine.totalBalance(), ...read()], [3500, 300, 100, 3700, 0]);
+});
+
 test('orçamento e metas', () => {
   load({
     budgets: { moradia: 400 },
@@ -156,8 +184,8 @@ test('lançamento por texto', () => {
   const none = undefined;
   assert.deepEqual(read('mercado 45,90 ontem no cartão roxo'), ['pagar', 'Mercado', 45.9, '2026-12-30', 'none', none, 'c', false]);
   assert.deepEqual(read('paguei R$ 1.250 de aluguel no banco azul'), ['pagar', 'Aluguel', 1250, today, 'none', none, 'a', true]);
-  assert.deepEqual(read('recebi 300 da Ana'), ['receber', 'Ana', 300, today, 'none', none, null, true]);
-  assert.deepEqual(read('salário 4200 todo mês dia 5'), ['receber', 'Salário', 4200, '2027-01-05', 'monthly', none, null, false]);
+  assert.deepEqual(read('recebi 300 da Ana'), ['receber', 'Ana', 300, today, 'none', none, 'cash', true]);
+  assert.deepEqual(read('salário 4200 todo mês dia 5'), ['receber', 'Salário', 4200, '2027-01-05', 'monthly', none, 'cash', false]);
   assert.deepEqual(read('geladeira 2400 em 12x no crédito'), ['pagar', 'Geladeira', 200, today, 'installments', 12, 'c', false]);
   assert.deepEqual(read('tênis 3x de 89,90'), ['pagar', 'Tênis', 89.9, today, 'installments', 3, null, false]);
   assert.deepEqual(read('lembrar de ligar para o banco sexta'), [
@@ -172,6 +200,7 @@ test('lançamento por texto', () => {
   ]);
   assert.deepEqual(read('água 80 dia 10/01'), ['pagar', 'Água', 80, '2027-01-10', 'none', none, null, false]);
   assert.deepEqual(read('uber 99 18 reais'), ['pagar', 'Uber 99', 18, today, 'none', none, null, false]);
+  assert.deepEqual(read('recebi 500 de bico em dinheiro'), ['receber', 'Bico', 500, today, 'none', none, 'cash', true]);
   assert.equal(parseQuick('   '), null);
   assert.equal(parseQuick('padaria').ready, false);
 });
